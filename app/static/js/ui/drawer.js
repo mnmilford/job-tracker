@@ -4,7 +4,7 @@
 // made elsewhere) never wipes what you're typing: each field keeps a baseline
 // (data-base) and only clean fields take the fresh value.
 import { state, on, openDrawer, hold, release } from "../core/state.js";
-import { esc, fmt, rel, iso, today, withDate, dateIn, DATE_RE, RATE_HINT, rateTone } from "../core/format.js";
+import { esc, fmt, rel, iso, today, withDate, dateIn, DATE_RE, RATE_HINT, RATE_DEF, RATE_GUIDE, rateTone } from "../core/format.js";
 import * as actions from "../core/actions.js";
 import * as statusmenu from "./statusmenu.js";
 import * as pdf from "./pdf.js";
@@ -327,11 +327,12 @@ function build(a) {
             <span class="dr-db-l" id="dr-db-rate-l">How it went</span>
             <div class="dr-db-rate">
               <div class="seg dr-rating" role="group" aria-labelledby="dr-db-rate-l">
-                ${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="tnum" data-rate="${n}" aria-pressed="false" title="${n}: ${RATE_HINT[n]}">${n}</button>`).join("")}
+                ${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="tnum" data-rate="${n}" aria-pressed="false" title="${n}: ${RATE_HINT[n]}. ${RATE_DEF[n]}" aria-describedby="dr-rate-def">${n}</button>`).join("")}
               </div>
-              <span class="dr-rate-hint muted" aria-live="polite"></span>
+              <span class="dr-rate-hint" aria-live="polite"></span>
             </div>
           </div>
+          <p class="dr-rate-def muted" id="dr-rate-def"></p>
           <textarea class="textarea" name="comment" rows="2" placeholder="What they asked, what landed, what to follow up on" aria-label="Comment"></textarea>
           <label class="dr-db-next"><input type="checkbox" name="setNext" checked><span></span></label>
           <div class="dr-db-row">
@@ -510,7 +511,7 @@ function eventsHtml(a) {
     const del = kind === "note" || kind === "debrief"
       ? `<button class="btn icon ghost sm ev-act ev-del" type="button" data-del="${esc(t.id)}" aria-label="Delete ${what} from ${esc(fmt(t.date))}" title="Delete ${what}">${ICO.trash}</button>` : "";
     const body = kind === "debrief"
-      ? `<span class="ev-db"><span class="ev-db-round">${esc(t.round)}</span><span class="tag ${rateTone(t.rating)} tnum" title="${esc(RATE_HINT[t.rating] || "")}">${esc(t.rating)}/5</span></span>${t.text ? `<span class="ev-text">${esc(t.text)}</span>` : ""}`
+      ? `<span class="ev-db"><span class="ev-db-round">${esc(t.round)}</span><span class="tag ${rateTone(t.rating)} tnum" title="${esc(`${RATE_HINT[t.rating] || ""}. ${RATE_DEF[t.rating] || ""}`)}">${esc(t.rating)}/5</span></span>${t.text ? `<span class="ev-text">${esc(t.text)}</span>` : ""}`
       : `<span class="ev-text">${esc(t.text)}</span>`;
     return `<li class="ev k-${kind}">
       <time class="ev-date tnum" datetime="${esc(t.date)}" title="${esc(t.date)}">${esc(fmt(t.date))}</time>
@@ -611,6 +612,10 @@ function setMode(mode) {
 function setRating(n) {
   for (const b of db().querySelectorAll("[data-rate]")) b.setAttribute("aria-pressed", String(+b.dataset.rate === n));
   db().querySelector(".dr-rate-hint").textContent = RATE_HINT[n] || "";
+  db().querySelector(".dr-rate-def").textContent = RATE_DEF[n] || RATE_GUIDE;
+  // A 3 or lower means there's something that might sink it: get it into the comment.
+  db().comment.placeholder = n && n <= 3 ? "Name what might sink it, then what they asked and what landed"
+    : "What they asked, what landed, what to follow up on";
   db().querySelector(".form-msg").textContent = "";
 }
 

@@ -121,7 +121,8 @@
 .dr-db-l { font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--ink-2); }
 .dr-db-rate { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
 .dr-rating button { min-width: calc(var(--control-h) * 0.9); padding: 0 var(--sp-2); }
-.dr-rate-hint { font-size: var(--fs-sm); }
+.dr-rate-hint { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ink-2); }
+.dr-rate-def { margin: 0; font-size: var(--fs-sm); line-height: var(--lh); }
 .dr-debrief textarea { min-height: calc(var(--control-h) * 2); resize: none; field-sizing: content; max-height: 40vh; }
 .dr-db-next { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); cursor: pointer; }
 .dr-db-next[hidden] { display: none; }

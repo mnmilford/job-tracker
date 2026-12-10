@@ -9,6 +9,15 @@ I use it for my own search. The code is public; my data isn't. It lives only in 
 - **Where things stand:** a stage strip and the active applications grouped by stage, with a right-hand rail for **Today** (overdue next steps, applications quiet for 10+ days, anything the email sync couldn't decide, with one-click Done / Snooze / Followed up / Ghosted), **Since you last looked** (what agents changed since you last marked it seen), and **Coming up**.
 - **Flow chart:** a Sankey diagram of how applications moved through the stages to their outcomes, filterable by date, source and more, downloadable as PNG or SVG. It only draws stages with recorded evidence, so skipped stages stay skipped and imported rows with just an outcome show as "Stage not recorded".
 - **Update fast:** change status from the badge on any row (Drafting → Applied → Recruiter screen → Interviewing → Offer, or Rejected / Withdrawn / Ghosted / Hired), and edit everything else inline in a side drawer: next step with a date picker, comp, source, posting link, fit, notes. Status changes and notes land on the timeline. Keyboard shortcuts for all of it (press `?`).
+- **Debriefs:** after a screen or interview, log a 1–5 rating and a comment (press `D`). The stage stays put; the next step becomes "Waiting to hear back" with a follow-up date five business days out, so a past interview stops showing as overdue. The latest rating shows on the row until the status moves on, and `GET /api/debriefs` lists them all for reporting. The scale, the same for every round (so an early screen is easier to rate high; rate honestly):
+
+  | | |
+  |---|---|
+  | **5** | It flowed, you were strong on everything that mattered, and they showed they want you: talked logistics, booked the next round, or said so. You'd be surprised not to move forward. |
+  | **4** | The conversation flowed well. A couple of minor stumbles. You expect to move forward. |
+  | **3** | Uneven, or hard to read. At least one real miss you can name. Could go either way. |
+  | **2** | Strained. Several weak answers, or a clear mismatch came up. You expect a no, but it isn't certain. |
+  | **1** | It fell apart, or they all but said it's not a fit. You'd be surprised to hear back. |
 - **Your look, synced:** an Appearance panel with five themes and control over every color (light and dark), font, size, density, corner radius and badge style, with a contrast check. Settings sync through the server, separately for computers and phones.
 - **Archive:** closed applications and old history rows, filterable by outcome and time window, and searchable along with everything else (including notes).
 - **Live:** the page notices changes made elsewhere (another device, or an agent) within 30 seconds.

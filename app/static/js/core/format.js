@@ -47,6 +47,16 @@ export const dateIn = (text) => (String(text || "").match(DATE_RE) || [""])[0];
 
 export const plural = (n, word, many = word + "s") => `${n} ${n === 1 ? word : many}`;
 
-/** Debrief ratings: how a screen or interview went, i.e. how confident you feel about moving on. */
-export const RATE_HINT = { 1: "Unlikely to move on", 2: "Doubtful", 3: "Could go either way", 4: "Likely to move on", 5: "Confident I'll move on" };
+/** Debrief ratings: one number for how a screen or interview went and whether you expect
+ *  to move forward. Same scale for every round, so an early screen is easier to rate high.
+ *  RATE_HINT is the short label; RATE_DEF is what the number means. */
+export const RATE_HINT = { 1: "Didn't land", 2: "Expect a no", 3: "Could go either way", 4: "Went well, expect to move on", 5: "Strong, and they showed it" };
+export const RATE_DEF = {
+  1: "It fell apart, or they all but said it's not a fit. You'd be surprised to hear back.",
+  2: "Strained. Several weak answers, or a clear mismatch came up. You expect a no, but it isn't certain.",
+  3: "Uneven, or hard to read. At least one real miss you can name: a gap on a key requirement, a weak answer, a comp mismatch. Could go either way.",
+  4: "The conversation flowed well. A couple of minor stumbles. You expect to move forward.",
+  5: "It flowed, you were strong on everything that mattered, and they showed they want you: talked logistics, booked the next round, or said so. You'd be surprised not to move forward.",
+};
+export const RATE_GUIDE = "Rate how it went and whether you expect to move forward. Same scale for every round, so be honest: an early screen is easier to rate high.";
 export const rateTone = (r) => (r >= 4 ? "good" : r === 3 ? "neutral" : "warn");
