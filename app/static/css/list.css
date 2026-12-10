@@ -83,7 +83,7 @@
 .st { min-width: 0; display: flex; }
 .st .badge { max-width: 100%; }
 .next { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-md); color: var(--ink-2); }
-.next .when { flex: none; }
+.next .when, .next .rate { flex: none; }
 .next .tag.neutral { color: var(--muted); }
 .next-none { font-size: var(--fs-sm); }
 .comp { font-size: var(--fs-sm); color: var(--muted); }

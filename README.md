@@ -48,7 +48,10 @@ GitHub Actions: tests on every push; on main, deploy over SSH with a forced-comm
 | POST | `/api/applications` | Create (`company` required; `status` defaults to Drafting) |
 | PATCH | `/api/applications/{id}` | Any of `status`, `date`, `next_step`, `lesson`, `note`, plain fields |
 | POST | `/api/applications/{id}/events` | Add a timeline entry or note |
-| DELETE | `/api/applications/{id}/events/{eid}` | Delete a note |
+| DELETE | `/api/applications/{id}/events/{eid}` | Delete a note or debrief |
+| POST | `/api/applications/{id}/debriefs` | Log how a screen or interview went: `rating` 1–5 (required), `comment`, `round` (defaults to the stage), `date`. The stage stays; on an active application the next step becomes "Waiting to hear back; follow up if no word by" five business days out, unless you send `next_step` (`null` leaves it alone) |
+| PATCH | `/api/applications/{id}/debriefs/{eid}` | Edit a debrief's `rating`, `comment`, `round` or `date` |
+| GET | `/api/debriefs` | Every debrief as a flat row (date, company, round, rating, comment, `stage_now`), for reporting |
 | PUT | `/api/inbox` | Record an email sync: `checked` date and `review` items |
 | GET | `/api/prefs` | Appearance settings: `{desktop, mobile}` |
 | PUT | `/api/prefs/{desktop\|mobile}` | Save one device class's settings (`{prefs: {...}}`, a JSON object under 16 KB) |

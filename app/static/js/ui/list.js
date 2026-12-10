@@ -7,7 +7,7 @@
 //   openSelected()  open the selected row in the drawer
 //   badgeFor(id)    that row's status badge, or null
 import { state, on, setView, select, openDrawer, matchQuery } from "../core/state.js";
-import { esc, fmt, rel, parse, today, plural } from "../core/format.js";
+import { esc, fmt, rel, parse, today, plural, RATE_HINT, rateTone } from "../core/format.js";
 import * as statusmenu from "./statusmenu.js";
 
 let root = null;
@@ -164,9 +164,11 @@ function row(M, a) {
     when = `<span class="tag ${tone} when tnum" title="${esc(fmt(a.nextDate))}${a.overdue ? `, ${plural(-a.nextIn, "day")} overdue` : ""}">${esc(label)}</span>`;
   }
   const text = nextText(a.next);
+  const d = a.debrief;
+  const rate = d ? `<span class="tag ${rateTone(d.rating)} rate tnum" title="${esc(`${d.round}, ${fmt(d.date)}: ${d.rating}/5, ${RATE_HINT[d.rating] || ""}`)}">${esc(d.rating)}/5</span>` : "";
   const next = a.next
-    ? `${when}<span class="ellipsis next-t" title="${esc(a.next)}">${esc(text || a.next)}</span>`
-    : `<span class="muted next-none">No next step</span>`;
+    ? `${rate}${when}<span class="ellipsis next-t" title="${esc(a.next)}">${esc(text || a.next)}</span>`
+    : `${rate}<span class="muted next-none">No next step</span>`;
   const idle = a.idle === null ? "" : `<span class="idle tnum${a.quiet ? " quiet" : ""}" title="${a.quiet ? "Quiet: " : ""}${plural(a.idle, "day")} since last activity">${a.idle}d</span>`;
   return `<li class="row r-active" data-key="${a.key}" tabindex="0" aria-label="${esc(a.company)}, ${esc(a.role)}">
     <span class="unseen${unseen ? " on" : ""}" ${unseen ? 'title="Changed since you last looked"' : 'aria-hidden="true"'}>${unseen ? '<span class="sr-only">Changed since you last looked</span>' : ""}</span>

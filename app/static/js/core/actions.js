@@ -41,12 +41,31 @@ export async function addNote(appId, text, date) {
   await after(appId, "Note added");
 }
 
-/** Delete a note, with an Undo that re-creates it (same text and date). */
+/** Log how a screen or interview went. body: rating (1-5), comment, round, date,
+ *  next_step (leave out for the server's "Waiting to hear back" step; null keeps the current one). */
+export async function addDebrief(appId, body) {
+  await api("POST", `/api/applications/${appId}/debriefs`, body);
+  await after(appId, "Debrief logged");
+}
+
+/** Edit a debrief's rating, comment, round or date. The next step stays as it is. */
+export async function updateDebrief(appId, eventId, body) {
+  await api("PATCH", `/api/applications/${appId}/debriefs/${eventId}`, body);
+  await after(appId, "Debrief saved");
+}
+
+/** Delete a note or debrief, with an Undo that re-creates it (same content and date). */
 export async function deleteNote(appId, ev) {
+  const debrief = ev.kind === "debrief";
   await api("DELETE", `/api/applications/${appId}/events/${ev.id}`);
-  await after(appId, "Note deleted", async () => {
-    await api("POST", `/api/applications/${appId}/events`, { text: ev.text, kind: "note", date: ev.date });
-    await after(appId, "Note restored");
+  await after(appId, debrief ? "Debrief deleted" : "Note deleted", async () => {
+    if (debrief) {
+      await api("POST", `/api/applications/${appId}/debriefs`,
+        { rating: ev.rating, comment: ev.text, round: ev.round, date: ev.date, next_step: null });
+    } else {
+      await api("POST", `/api/applications/${appId}/events`, { text: ev.text, kind: "note", date: ev.date });
+    }
+    await after(appId, debrief ? "Debrief restored" : "Note restored");
   });
 }
 

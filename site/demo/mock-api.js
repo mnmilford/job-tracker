@@ -31,6 +31,13 @@
   const dayNum = (s) => { const [y, m, d] = s.split("-").map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
   const fromDayNum = (n) => { const d = new Date(n * 864e5); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };
   const plusDays = (n) => fromDayNum(dayNum(todayIso()) + n);
+  const FOLLOW_UP_BUSINESS_DAYS = 5;
+  function addBusinessDays(day, n) {
+    let d = dayNum(day);
+    while (n > 0) { d += 1; const w = new Date(d * 864e5).getUTCDay(); if (w !== 0 && w !== 6) n -= 1; }
+    return fromDayNum(d);
+  }
+  const waitingStep = (day) => `Waiting to hear back; follow up if no word by ${addBusinessDays(day, FOLLOW_UP_BUSINESS_DAYS)}`;
 
   // ---- errors and helpers ----
   class ApiError extends Error { constructor(status, detail) { super(detail); this.status = status; } }
@@ -41,6 +48,11 @@
     const s = String(v);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(Date.parse(s))) throw new ApiError(422, `Not a date: '${s}' (use YYYY-MM-DD)`);
     return s;
+  }
+  function validRating(v) {
+    const r = Number(v);
+    if (typeof v === "boolean" || v === null || v === "" || !Number.isInteger(r) || r < 1 || r > 5) throw new ApiError(422, "rating must be a whole number from 1 to 5");
+    return r;
   }
   function stageOf(status) {
     const s = (status || "").toLowerCase();
@@ -71,6 +83,9 @@
         else if (STAGES.includes(dst)) exitKnown = false;
       } else if (added) {
         if (STAGES.includes(added[1])) reached.add(added[1]);
+      } else if (t.kind === "debrief") {
+        const st = startsWithStage(t.round || "");
+        if (st) reached.add(st);
       } else {
         const st = startsWithStage(text);
         if (st) reached.add(st);
@@ -95,7 +110,7 @@
   }
   const byId = (id) => apps.find((a) => String(a.id) === String(id));
   const mustGet = (id) => { const a = byId(id); if (!a) throw new ApiError(404, `No application ${id}`); return a; };
-  const addEvent = (a, date, text, kind, source) => { a.timeline.push({ id: ++maxEvent, date, text, kind, source }); };
+  const addEvent = (a, date, text, kind, source, extra) => { a.timeline.push({ id: ++maxEvent, date, text, kind, source, ...extra }); };
   const bump = () => { version += 1; };
 
   function load(text) {
@@ -172,10 +187,47 @@
     return clone(a);
   }
 
+  // Same rules as tracker.add_debrief / update_debrief.
+  function addDebrief(id, data, source = "dashboard") {
+    const rating = validRating(data.rating);
+    const comment = clean(data.comment, 2000);
+    const when = validDate(data.date);
+    const a = mustGet(id);
+    const round = clean(data.round, 120) || (a.kind === "active" ? stageOf(a.status) : "");
+    if (!round) throw new ApiError(422, "round is required (which screen or interview was it?)");
+    addEvent(a, when, comment, "debrief", source, { round, rating });
+    if ("next_step" in data) { if (data.next_step != null) a.next = clean(data.next_step, 1000); }
+    else if (a.kind === "active") a.next = waitingStep(when);
+    refresh(a); bump();
+    return clone(a);
+  }
+
+  function updateDebrief(id, eid, data) {
+    const a = mustGet(id);
+    const ev = a.timeline.find((t) => String(t.id) === String(eid) && t.kind === "debrief");
+    if (!ev) throw new ApiError(404, "No such debrief on this application");
+    const changes = {};
+    if (data.rating != null) changes.rating = validRating(data.rating);
+    if (data.comment != null) changes.text = clean(data.comment, 2000);
+    if (data.round != null) { changes.round = clean(data.round, 120); if (!changes.round) throw new ApiError(422, "round can't be empty"); }
+    if (data.date != null) changes.date = validDate(data.date);
+    if (!Object.keys(changes).length) throw new ApiError(422, "Nothing to change");
+    Object.assign(ev, changes);
+    refresh(a); bump();
+    return clone(a);
+  }
+
+  function debriefs() {
+    return apps.flatMap((a) => a.timeline.filter((t) => t.kind === "debrief").map((t) => ({
+      id: t.id, application_id: a.id, date: t.date, round: t.round, rating: t.rating, comment: t.text, source: t.source,
+      company: a.company, role: a.role, stage_now: a.kind === "history" ? "" : stageOf(a.status),
+    }))).sort((x, y) => x.date.localeCompare(y.date) || x.id - y.id);
+  }
+
   function deleteNote(id, eid) {
     const a = mustGet(id);
-    const i = a.timeline.findIndex((t) => String(t.id) === String(eid) && t.kind === "note");
-    if (i < 0) throw new ApiError(404, "No such note on this application (only notes can be deleted)");
+    const i = a.timeline.findIndex((t) => String(t.id) === String(eid) && (t.kind === "note" || t.kind === "debrief"));
+    if (i < 0) throw new ApiError(404, "No such note or debrief on this application (only those can be deleted)");
     a.timeline.splice(i, 1);
     refresh(a); bump();
     return clone(a);
@@ -195,12 +247,15 @@
     if (method === "GET" && path === "/api/dashboard") return dashboard();
     if (method === "GET" && path === "/api/prefs") return clone(meta.prefs);
     if (method === "GET" && path === "/api/applications") return clone(apps);
+    if (method === "GET" && path === "/api/debriefs") return debriefs();
     if (method === "POST" && path === "/api/applications") return create(body || {});
     if ((m = path.match(/^\/api\/applications\/(\d+)$/))) {
       if (method === "GET") return clone(mustGet(m[1]));
       if (method === "PATCH") return update(m[1], body || {});
     }
     if (method === "POST" && (m = path.match(/^\/api\/applications\/(\d+)\/events$/))) return addNote(m[1], body || {});
+    if (method === "POST" && (m = path.match(/^\/api\/applications\/(\d+)\/debriefs$/))) return addDebrief(m[1], body || {});
+    if (method === "PATCH" && (m = path.match(/^\/api\/applications\/(\d+)\/debriefs\/(\d+)$/))) return updateDebrief(m[1], m[2], body || {});
     if (method === "DELETE" && (m = path.match(/^\/api\/applications\/(\d+)\/events\/(\d+)$/))) return deleteNote(m[1], m[2]);
     if (method === "PUT" && (m = path.match(/^\/api\/prefs\/([^/]+)$/))) return setPrefs(decodeURIComponent(m[1]), (body || {}).prefs);
     if (path.includes("/files/")) throw new ApiError(404, "Documents aren't part of the demo.");

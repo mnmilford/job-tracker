@@ -60,6 +60,7 @@ function onKey(e) {
   }
   if (k === "e") { if (openIn(currentId(), "next")) done(); return; }
   if (k === "c") { if (openIn(currentId(), "note")) done(); return; }
+  if (k === "d") { if (openIn(currentId(), "debrief")) done(); return; }
   if (k === "a") { done(); setView({ archiveOpen: !state.view.archiveOpen }); return; }
   if (k === "f") { done(); sankey.open(); return; }
   if (/^[0-5]$/.test(k)) {
@@ -89,6 +90,7 @@ const GROUPS = [
     ["Change status", K("s")],
     ["Edit next step", K("e")],
     ["Add a note", K("c")],
+    ["Log how an interview went", K("d")],
     ["New application", K("n")],
   ] },
   { name: "Filter", rows: [

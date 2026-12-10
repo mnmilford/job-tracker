@@ -4,7 +4,7 @@
 // made elsewhere) never wipes what you're typing: each field keeps a baseline
 // (data-base) and only clean fields take the fresh value.
 import { state, on, openDrawer, hold, release } from "../core/state.js";
-import { esc, fmt, rel, iso, today, withDate, dateIn, DATE_RE } from "../core/format.js";
+import { esc, fmt, rel, iso, today, withDate, dateIn, DATE_RE, RATE_HINT, rateTone } from "../core/format.js";
 import * as actions from "../core/actions.js";
 import * as statusmenu from "./statusmenu.js";
 import * as pdf from "./pdf.js";
@@ -18,7 +18,15 @@ const ICO = {
   eye: svg('<path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="2"/>'),
   down: svg('<path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/>'),
   trash: svg('<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>'),
+  edit: svg('<path d="M10.5 3 13 5.5 6 12.5H3.5V10z"/>'),
 };
+
+const FOLLOW_UP_BUSINESS_DAYS = 5;   // same as tracker.FOLLOW_UP_BUSINESS_DAYS
+function addBusinessDays(day, n) {
+  const d = new Date(`${day}T00:00`);
+  while (n > 0) { d.setDate(d.getDate() + 1); if (d.getDay() % 6) n -= 1; }
+  return iso(d);
+}
 
 const FIT_TONE = { match: "good", stretch: "warn", miss: "critical" };
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -29,6 +37,8 @@ let opener = null;       // element focused before the drawer opened
 let saving = false;
 let filesOpen = false;   // "All files" disclosure, kept across re-renders
 let wasDirty = false;
+let dbEdit = null;       // id of the debrief being edited, or null when logging a new one
+let dbBase = "";         // the debrief form's untouched state, to tell whether it's dirty
 const rendered = new WeakMap(); // section element -> last HTML put in it
 
 const $ = (sel) => el.querySelector(sel);
@@ -37,7 +47,7 @@ const fields = () => [...el.querySelectorAll("[data-api]")];
 const fieldDirty = (f) => f.value !== f.dataset.base;
 const formDirty = () => !!curId && fields().some(fieldDirty);
 const noteDirty = () => !!curId && !!$(".dr-compose textarea")?.value.trim();
-const isDirty = () => formDirty() || noteDirty();
+const isDirty = () => formDirty() || noteDirty() || dbDirty();
 
 // What the control would show for a value, so trimming or a month-only date
 // never counts as an edit.
@@ -71,6 +81,7 @@ export function init(root) {
     e.preventDefault();
     if (e.target.id === "dr-form") save();
     else if (e.target.matches(".dr-compose")) addNote();
+    else if (e.target.matches(".dr-debrief")) saveDebrief();
   });
   el.addEventListener("input", (e) => {
     const t = e.target;
@@ -78,6 +89,7 @@ export function init(root) {
     if (t.name === "nextDate") onNextDate(t);
     if (t.tagName === "TEXTAREA") fitSize(t);
     if (t.closest(".dr-compose")) { $(".dr-compose").classList.toggle("has-text", !!t.value.trim()); $(".dr-compose .form-msg").textContent = ""; }
+    else if (t.closest(".dr-debrief")) { $(".dr-debrief .form-msg").textContent = ""; if (t.name === "dbDate") renderNextPreview(); }
     else if (t.matches("[data-api], [name=nextDate]")) $(".dr-foot .form-msg").textContent = "";
     updateDirty();
   });
@@ -87,6 +99,7 @@ export function init(root) {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       if (inForm) { e.preventDefault(); save(); }
       else if (t.closest?.(".dr-compose")) { e.preventDefault(); addNote(); }
+      else if (t.closest?.(".dr-debrief")) { e.preventDefault(); saveDebrief(); }
       return;
     }
     if (e.key === "Enter" && inForm && t.tagName === "INPUT") { e.preventDefault(); if (formDirty()) save(); }
@@ -96,8 +109,16 @@ export function init(root) {
     if (!b || !el.contains(b)) return;
     if (b.matches(".dr-close")) { close(); return; }
     if (b.dataset.act === "discard") { discard(); return; }
+    if (b.dataset.mode) { setMode(b.dataset.mode); (b.dataset.mode === "note" ? $(".dr-compose textarea") : $('.dr-debrief [name="round"]')).focus(); return; }
+    if (b.dataset.rate) { setRating(+b.dataset.rate); updateDirty(); return; }
+    if (b.dataset.act === "db-cancel") { resetDebrief(current()); setMode("note"); updateDirty(); return; }
     const a = current();
     if (!a) return;
+    if (b.dataset.edit) {
+      const ev = a.timeline.find((t) => String(t.id) === b.dataset.edit);
+      if (ev) editDebrief(ev);
+      return;
+    }
     if (b.matches(".dr-status .badge")) { statusmenu.open(b, a); return; }
     if (b.dataset.pdf) { pdf.open(a.key, b.dataset.pdf); return; }
     if (b.dataset.del) {
@@ -117,7 +138,10 @@ export const badgeEl = () => (isOpen() ? $(".dr-status .badge") : null);
 export function focusField(name) {
   if (!isOpen()) return;
   const a = current();
+  if (name === "debrief") setMode("debrief");
+  else if (name === "note") setMode("note");
   const t = name === "note" ? $(".dr-compose textarea")
+    : name === "debrief" ? $('.dr-debrief [name="round"]')
     : name === "next" ? $(a?.kind === "active" ? '[name="next"]' : '[name="lesson"]') : $(`[name="${name}"]`);
   if (!t) return;
   t.focus();
@@ -280,7 +304,13 @@ function build(a) {
       </section>
 
       <section class="dr-sec dr-tl" aria-labelledby="dr-tl-h">
-        <h3 class="eyebrow" id="dr-tl-h">Timeline</h3>
+        <div class="dr-tl-head">
+          <h3 class="eyebrow" id="dr-tl-h">Timeline</h3>
+          <div class="seg dr-mode" role="group" aria-label="Add to the timeline">
+            <button type="button" data-mode="note" aria-pressed="true">Note</button>
+            <button type="button" data-mode="debrief" aria-pressed="false" title="How a screen or interview went (D)">Debrief</button>
+          </div>
+        </div>
         <form class="dr-compose" novalidate>
           <textarea class="textarea" name="note" rows="1" placeholder="Add a note…" aria-label="New note"></textarea>
           <div class="dr-compose-row">
@@ -288,6 +318,28 @@ function build(a) {
             <span class="form-msg" role="alert"></span>
             <span class="dr-hint muted"><kbd class="kbd">${isMac ? "⌘" : "Ctrl"}</kbd><kbd class="kbd">↵</kbd></span>
             <button class="btn sm primary" type="submit">Add note</button>
+          </div>
+        </form>
+        <form class="dr-debrief" novalidate hidden aria-label="Debrief">
+          <div class="dr-db-grid">
+            <label class="dr-db-l" for="dr-db-round">Round</label>
+            <input class="input" id="dr-db-round" name="round" placeholder="Recruiter screen, panel, hiring manager…" autocomplete="off">
+            <span class="dr-db-l" id="dr-db-rate-l">How it went</span>
+            <div class="dr-db-rate">
+              <div class="seg dr-rating" role="group" aria-labelledby="dr-db-rate-l">
+                ${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="tnum" data-rate="${n}" aria-pressed="false" title="${n}: ${RATE_HINT[n]}">${n}</button>`).join("")}
+              </div>
+              <span class="dr-rate-hint muted" aria-live="polite"></span>
+            </div>
+          </div>
+          <textarea class="textarea" name="comment" rows="2" placeholder="What they asked, what landed, what to follow up on" aria-label="Comment"></textarea>
+          <label class="dr-db-next"><input type="checkbox" name="setNext" checked><span></span></label>
+          <div class="dr-db-row">
+            <input class="input dr-date" type="date" name="dbDate" aria-label="Date of the interview">
+            <span class="form-msg" role="alert"></span>
+            <span class="dr-hint muted"><kbd class="kbd">${isMac ? "⌘" : "Ctrl"}</kbd><kbd class="kbd">↵</kbd></span>
+            <button class="btn sm ghost" type="button" data-act="db-cancel" hidden>Cancel</button>
+            <button class="btn sm primary" type="submit">Log debrief</button>
           </div>
         </form>
         <ol class="dr-events"></ol>
@@ -302,6 +354,9 @@ function build(a) {
 
   const compose = $(".dr-compose");
   compose.noteDate.value = iso(today());
+  $(".dr-debrief").addEventListener("change", (e) => { if (e.target.name === "setNext") updateDirty(); });
+  resetDebrief(a);
+  setMode("note");
 
   fill(a);
 }
@@ -340,6 +395,10 @@ function fill(a) {
     if (files) files.addEventListener("toggle", () => { filesOpen = files.open; });
   }
   put(".dr-events", eventsHtml(a));
+  // Keep the debrief form in step: a clean new-debrief form follows the stage;
+  // an edit whose debrief was deleted elsewhere is dropped.
+  if (dbEdit && !a.timeline.some((t) => String(t.id) === dbEdit && t.kind === "debrief")) { resetDebrief(a); setMode("note"); }
+  else if (!dbEdit && !dbDirty()) resetDebrief(a);
   el.setAttribute("aria-label", `Application details: ${a.company}`);
   updateDirty();
 }
@@ -440,18 +499,24 @@ function docsHtml(a, M) {
 function eventsHtml(a) {
   const evs = [...(a.timeline || [])].sort((x, y) => String(y.date || "").localeCompare(String(x.date || "")) || (y.id || 0) - (x.id || 0));
   if (!evs.length) return '<li class="dr-none muted">Nothing on the timeline yet.</li>';
-  const KIND = { status: "Status", note: "Note", timeline: "Event" };
+  const KIND = { status: "Status", note: "Note", timeline: "Event", debrief: "Debrief" };
   return evs.map((t) => {
     const kind = KIND[t.kind] ? t.kind : "timeline";
     const via = t.source && t.source !== "dashboard" && t.source !== "app" ? `<span class="ev-via">via ${esc(t.source)}</span>` : "";
-    const note = kind === "note" ? '<span class="ev-kind">Note</span>' : "";
-    const del = kind === "note"
-      ? `<button class="btn icon ghost sm ev-del" type="button" data-del="${esc(t.id)}" aria-label="Delete note from ${esc(fmt(t.date))}" title="Delete note">${ICO.trash}</button>` : "";
+    const tag = kind === "note" || kind === "debrief" ? `<span class="ev-kind">${KIND[kind]}</span>` : "";
+    const what = kind === "debrief" ? "debrief" : "note";
+    const edit = kind === "debrief"
+      ? `<button class="btn icon ghost sm ev-act" type="button" data-edit="${esc(t.id)}" aria-label="Edit debrief from ${esc(fmt(t.date))}" title="Edit debrief">${ICO.edit}</button>` : "";
+    const del = kind === "note" || kind === "debrief"
+      ? `<button class="btn icon ghost sm ev-act ev-del" type="button" data-del="${esc(t.id)}" aria-label="Delete ${what} from ${esc(fmt(t.date))}" title="Delete ${what}">${ICO.trash}</button>` : "";
+    const body = kind === "debrief"
+      ? `<span class="ev-db"><span class="ev-db-round">${esc(t.round)}</span><span class="tag ${rateTone(t.rating)} tnum" title="${esc(RATE_HINT[t.rating] || "")}">${esc(t.rating)}/5</span></span>${t.text ? `<span class="ev-text">${esc(t.text)}</span>` : ""}`
+      : `<span class="ev-text">${esc(t.text)}</span>`;
     return `<li class="ev k-${kind}">
       <time class="ev-date tnum" datetime="${esc(t.date)}" title="${esc(t.date)}">${esc(fmt(t.date))}</time>
       <span class="ev-mark" aria-hidden="true"></span>
-      <div class="ev-main"><span class="sr-only">${KIND[kind]}: </span><span class="ev-text">${esc(t.text)}</span>${note || via ? `<span class="ev-meta">${note}${via}</span>` : ""}</div>
-      ${del}
+      <div class="ev-main"><span class="sr-only">${KIND[kind]}: </span>${body}${tag || via ? `<span class="ev-meta">${tag}${via}</span>` : ""}</div>
+      <span class="ev-acts">${edit}${del}</span>
     </li>`;
   }).join("");
 }
@@ -464,7 +529,7 @@ function updateDirty() {
   const foot = $(".dr-foot");
   foot.hidden = !fd;
   el.classList.toggle("has-foot", fd);
-  syncHold(fd || noteDirty());
+  syncHold(fd || noteDirty() || dbDirty());
 }
 
 async function save() {
@@ -494,6 +559,7 @@ async function save() {
 
 function discard(includeNote = false) {
   if (!curId) return;
+  if (includeNote) { resetDebrief(current()); setMode("note"); }
   for (const f of fields()) { f.value = f.dataset.base; if (f.tagName === "TEXTAREA") fitSize(f); }
   syncNextDate();
   $(".dr-foot .form-msg").textContent = "";
@@ -521,6 +587,99 @@ async function addNote() {
     msg.textContent = err.message;
   } finally {
     delete form.dataset.busy;
+    btn.disabled = false;
+    updateDirty();
+  }
+}
+
+// ---- debriefs ----
+const db = () => $(".dr-debrief");
+const dbRating = () => +(db().querySelector('[data-rate][aria-pressed="true"]')?.dataset.rate || 0);
+function dbVals() {
+  const f = db();
+  return { round: f.round.value.trim(), rating: dbRating(), comment: f.comment.value.trim(), date: f.dbDate.value, setNext: f.setNext.checked };
+}
+function dbDirty() { return !!curId && !!db() && JSON.stringify(dbVals()) !== dbBase; }
+
+function setMode(mode) {
+  for (const b of el.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+  $(".dr-compose").hidden = mode !== "note";
+  db().hidden = mode !== "debrief";
+  if (mode === "debrief") for (const t of db().querySelectorAll("textarea")) fitSize(t);
+}
+
+function setRating(n) {
+  for (const b of db().querySelectorAll("[data-rate]")) b.setAttribute("aria-pressed", String(+b.dataset.rate === n));
+  db().querySelector(".dr-rate-hint").textContent = RATE_HINT[n] || "";
+  db().querySelector(".form-msg").textContent = "";
+}
+
+function renderNextPreview() {
+  const f = db(), a = current();
+  const show = !dbEdit && a?.kind === "active";
+  f.querySelector(".dr-db-next").hidden = !show;
+  if (!show) return;
+  const due = addBusinessDays(f.dbDate.value || iso(today()), FOLLOW_UP_BUSINESS_DAYS);
+  f.querySelector(".dr-db-next span").textContent = `Set next step to “Waiting to hear back”, follow up if no word by ${fmt(due)}`;
+}
+
+/** A blank "log a debrief" form; the round defaults to the stage you're in. */
+function resetDebrief(a) {
+  const f = db();
+  if (!f) return;
+  dbEdit = null;
+  f.round.value = a?.kind === "active" && state.M?.stages.includes(a.stage) ? a.stage : "";
+  setRating(0);
+  f.comment.value = ""; fitSize(f.comment);
+  f.dbDate.value = iso(today());
+  f.setNext.checked = true;
+  f.querySelector(".form-msg").textContent = "";
+  f.querySelector('[data-act="db-cancel"]').hidden = true;
+  f.querySelector('[type="submit"]').textContent = "Log debrief";
+  f.setAttribute("aria-label", "Log a debrief");
+  renderNextPreview();
+  dbBase = JSON.stringify(dbVals());
+}
+
+function editDebrief(ev) {
+  const f = db();
+  if (dbDirty() && String(ev.id) !== dbEdit) { toast("Finish or cancel the debrief you're writing first."); return; }
+  dbEdit = String(ev.id);
+  f.round.value = ev.round || "";
+  setRating(ev.rating);
+  f.comment.value = ev.text || "";
+  f.dbDate.value = ev.date;
+  f.querySelector(".form-msg").textContent = "";
+  f.querySelector('[data-act="db-cancel"]').hidden = false;
+  f.querySelector('[type="submit"]').textContent = "Save debrief";
+  f.setAttribute("aria-label", `Edit the debrief from ${fmt(ev.date)}`);
+  renderNextPreview();
+  dbBase = JSON.stringify(dbVals());
+  setMode("debrief");
+  f.scrollIntoView({ block: "nearest" });
+  f.comment.focus();
+  f.comment.setSelectionRange(f.comment.value.length, f.comment.value.length);
+  updateDirty();
+}
+
+async function saveDebrief() {
+  const a = current(), f = db();
+  if (!a || f.dataset.busy) return;
+  const v = dbVals(), msg = f.querySelector(".form-msg");
+  if (!v.rating) { msg.textContent = "Pick a rating from 1 to 5."; f.querySelector("[data-rate]").focus(); return; }
+  if (!v.round) { msg.textContent = "Which round was it?"; f.round.focus(); return; }
+  f.dataset.busy = "1";
+  const btn = f.querySelector('[type="submit"]');
+  btn.disabled = true; msg.textContent = "";
+  try {
+    const body = { rating: v.rating, comment: v.comment, round: v.round, date: v.date || iso(today()) };
+    if (dbEdit) await actions.updateDebrief(a.key, dbEdit, body);
+    else await actions.addDebrief(a.key, a.kind === "active" && !v.setNext ? { ...body, next_step: null } : body);
+    if (f.isConnected && current()) { resetDebrief(current()); setMode("note"); syncNextDate(); }
+  } catch (err) {
+    msg.textContent = err.message;
+  } finally {
+    delete f.dataset.busy;
     btn.disabled = false;
     updateDirty();
   }

@@ -71,6 +71,14 @@
      "source": "claude"
     },
     {
+     "date": "2026-11-12",
+     "text": "Asked what synergy means to me. I said \"leverage\" and she nodded slowly. Panel next week.",
+     "kind": "debrief",
+     "source": "dashboard",
+     "round": "Recruiter screen",
+     "rating": 4
+    },
+    {
      "date": "2026-11-13",
      "text": "Status: Recruiter screen → Interviewing",
      "kind": "status",
@@ -107,6 +115,14 @@
      "text": "Status: Applied → Interviewing",
      "kind": "status",
      "source": "claude"
+    },
+    {
+     "date": "2026-11-14",
+     "text": "Hiring manager spent 20 minutes explaining why the yak needs shaving before the real work starts. Liked the team; take-home is next.",
+     "kind": "debrief",
+     "source": "dashboard",
+     "round": "Hiring manager",
+     "rating": 3
     }
    ]
   },

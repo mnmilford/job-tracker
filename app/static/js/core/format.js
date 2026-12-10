@@ -46,3 +46,7 @@ export const withDate = (text, date, fallback = "Follow up") => {
 export const dateIn = (text) => (String(text || "").match(DATE_RE) || [""])[0];
 
 export const plural = (n, word, many = word + "s") => `${n} ${n === 1 ? word : many}`;
+
+/** Debrief ratings: how a screen or interview went, i.e. how confident you feel about moving on. */
+export const RATE_HINT = { 1: "Unlikely to move on", 2: "Doubtful", 3: "Could go either way", 4: "Likely to move on", 5: "Confident I'll move on" };
+export const rateTone = (r) => (r >= 4 ? "good" : r === 3 ? "neutral" : "warn");

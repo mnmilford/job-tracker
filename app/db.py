@@ -28,9 +28,13 @@ CREATE TABLE IF NOT EXISTS events (
     application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
     date           TEXT NOT NULL,
     text           TEXT NOT NULL,
-    kind           TEXT NOT NULL DEFAULT 'timeline' CHECK (kind IN ('timeline', 'note', 'status')),
+    kind           TEXT NOT NULL DEFAULT 'timeline' CHECK (kind IN ('timeline', 'note', 'status', 'debrief')),
     source         TEXT NOT NULL DEFAULT 'app',
-    created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    -- debriefs only: the round it was about, and 1-5 for how it went
+    -- (how confident you feel about moving on). text holds the comment.
+    round          TEXT NOT NULL DEFAULT '',
+    rating         INTEGER CHECK (rating IS NULL OR rating BETWEEN 1 AND 5)
 );
 CREATE INDEX IF NOT EXISTS events_app ON events (application_id, date);
 CREATE TABLE IF NOT EXISTS meta (
@@ -55,7 +59,29 @@ def connect(path: str, init: bool = False) -> sqlite3.Connection:
     if init:
         conn.execute("PRAGMA journal_mode = WAL")   # persistent: set once on the file
         conn.executescript(SCHEMA)
+        migrate(conn)
     return conn
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """Bring an older database file up to SCHEMA. Runs at startup; each step is a no-op once done."""
+    sql = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'events'").fetchone()[0]
+    if "'debrief'" not in sql:
+        # Debriefs (2026-12): a new event kind plus round and rating columns. SQLite
+        # can't change a CHECK constraint in place, so copy the table over.
+        with transaction(conn):
+            conn.execute("ALTER TABLE events RENAME TO events_old")
+            conn.execute("DROP INDEX IF EXISTS events_app")
+            start = SCHEMA.index("CREATE TABLE IF NOT EXISTS events")
+            end = SCHEMA.index("CREATE TABLE IF NOT EXISTS meta")
+            for stmt in SCHEMA[start:end].split(";"):
+                if stmt.strip():
+                    conn.execute(stmt)
+            conn.execute(
+                "INSERT INTO events (id, application_id, date, text, kind, source, created_at) "
+                "SELECT id, application_id, date, text, kind, source, created_at FROM events_old"
+            )
+            conn.execute("DROP TABLE events_old")
 
 
 @contextmanager

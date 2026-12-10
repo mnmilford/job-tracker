@@ -112,6 +112,24 @@
 .dr-files li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
 
 /* ---------- Timeline ---------- */
+.dr-tl-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.dr-mode button { height: calc(var(--control-h) * 0.7); padding: 0 var(--sp-2); font-size: var(--fs-xs); }
+
+/* Debrief composer: round + 1-5 rating, comment, optional next step. */
+.dr-debrief { display: grid; gap: var(--sp-2); }
+.dr-db-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--sp-2) var(--sp-3); }
+.dr-db-l { font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--ink-2); }
+.dr-db-rate { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.dr-rating button { min-width: calc(var(--control-h) * 0.9); padding: 0 var(--sp-2); }
+.dr-rate-hint { font-size: var(--fs-sm); }
+.dr-debrief textarea { min-height: calc(var(--control-h) * 2); resize: none; field-sizing: content; max-height: 40vh; }
+.dr-db-next { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink-2); cursor: pointer; }
+.dr-db-next[hidden] { display: none; }
+.dr-db-row { display: flex; align-items: center; gap: var(--sp-2); }
+.dr-db-row .form-msg { flex: 1; min-width: 0; }
+.dr-db-row .dr-date { flex: none; }
+.dr-db-row .dr-hint { margin-left: auto; }
+
 .dr-compose { display: grid; gap: var(--sp-2); }
 .dr-compose textarea { min-height: var(--control-h); resize: none; field-sizing: content; max-height: 40vh; }
 /* The row keeps its space while hidden: collapsing it on blur moved the timeline
@@ -151,10 +169,16 @@
 .ev.k-timeline .ev-text { color: var(--ink-2); }
 .ev-meta { display: flex; gap: var(--sp-2); margin-top: calc(var(--space) * 0.5); font-size: var(--fs-xs); color: var(--muted); }
 .ev-kind { font-weight: var(--fw-semibold); color: var(--ink-2); }
-.ev-del { opacity: 0; margin-top: calc((var(--ev-line) - var(--control-h) * 0.8) / 2); color: var(--muted); transition: opacity var(--dur-fast) var(--ease); }
-.ev:hover .ev-del, .ev-del:focus-visible { opacity: 1; }
+.ev-acts { display: flex; gap: var(--sp-1); }
+.ev-act { opacity: 0; margin-top: calc((var(--ev-line) - var(--control-h) * 0.8) / 2); color: var(--muted); transition: opacity var(--dur-fast) var(--ease); }
+.ev:hover .ev-act, .ev-act:focus-visible { opacity: 1; }
+.ev-act:hover { color: var(--ink); }
 .ev-del:hover { color: var(--critical-ink); }
-@media (hover: none) { .ev-del { opacity: 1; } }
+@media (hover: none) { .ev-act { opacity: 1; } }
+.ev.k-debrief .ev-mark::after { background: var(--good); width: 8px; height: 8px; }
+.ev-db { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.ev-db-round { font-weight: var(--fw-semibold); color: var(--ink); }
+.ev-db + .ev-text { display: block; margin-top: calc(var(--space) * 0.5); }
 
 /* ---------- Sticky save footer ---------- */
 .dr-foot {

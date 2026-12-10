@@ -133,6 +133,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "X-Content-Type-Options": "nosniff",
         })
 
+    @app.get("/api/debriefs")
+    def debriefs(_: str = Depends(caller), conn=Depends(db)):
+        """Every debrief as a flat row, for reporting."""
+        return tracker.list_debriefs(conn)
+
     @app.get("/api/export")
     def export(_: str = Depends(caller), conn=Depends(db)):
         return tracker.export_all(conn)
@@ -153,6 +158,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.delete("/api/applications/{app_id}/events/{event_id}")
     def delete_note(app_id: int, event_id: int, _: str = Depends(writer), conn=Depends(db)):
         return tracker.delete_event(conn, app_id, event_id)
+
+    @app.post("/api/applications/{app_id}/debriefs", status_code=201)
+    def add_debrief(app_id: int, data: dict = Body(...), who: str = Depends(writer), conn=Depends(db)):
+        return tracker.add_debrief(conn, app_id, data, source_of(who))
+
+    @app.patch("/api/applications/{app_id}/debriefs/{event_id}")
+    def update_debrief(app_id: int, event_id: int, data: dict = Body(...), _: str = Depends(writer), conn=Depends(db)):
+        return tracker.update_debrief(conn, app_id, event_id, data)
 
     @app.put("/api/inbox")
     def put_inbox(data: dict = Body(...), _: str = Depends(writer), conn=Depends(db)):

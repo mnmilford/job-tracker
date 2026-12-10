@@ -68,7 +68,7 @@ export const release = (key) => {
 export const held = () => holds.size > 0;
 
 // ---- model ----
-const matches = (a, q) => !q || [a.company, a.role, a.status, a.next, a.lesson, a.source, a.comp, ...a.timeline.map((t) => t.text)]
+const matches = (a, q) => !q || [a.company, a.role, a.status, a.next, a.lesson, a.source, a.comp, ...a.timeline.map((t) => `${t.round || ""} ${t.text}`)]
   .join(" ").toLowerCase().includes(q);
 export const matchQuery = (a, q = state.view.q) => matches(a, String(q || "").trim().toLowerCase());
 
@@ -87,6 +87,7 @@ export const matchQuery = (a, q = state.view.q) => matches(a, String(q || "").tr
  * Enriched application = the server object plus:
  *  key: String(id); idle: days since lastActivity; nextIn: days until nextDate (negative = overdue)
  *  overdue, dueSoon, quiet: booleans; isOutcome: closed with an outcome; stageColor: CSS var name
+ *  debrief: the latest debrief event if no status change came after it (so it's about where you are now), else null
  *
  * TodayItem = { key, app|null, tone: "critical"|"warn"|"accent", label, text, sub, actions: [action names] }
  *  action names: "done", "snooze", "followedUp", "ghosted", "open"
@@ -94,6 +95,15 @@ export const matchQuery = (a, q = state.view.q) => matches(a, String(q || "").tr
 export function derive(D) {
   const stageVar = Object.fromEntries(D.stages.map((s, i) => [s, `var(--s${i + 1})`]));
   const colorOf = (stage) => stageVar[stage] || (stage === "Hired" ? "var(--good)" : "var(--muted)");
+  // Timeline arrives in date, id order. A debrief stops describing "now" once the status moves.
+  const currentDebrief = (a) => {
+    for (let i = a.timeline.length - 1; i >= 0; i--) {
+      const t = a.timeline[i];
+      if (t.kind === "debrief") return t;
+      if (t.kind === "status") return null;
+    }
+    return null;
+  };
   const enrich = (a) => {
     const idle = daysSince(a.lastActivity);
     const nextIn = a.nextDate ? -daysSince(a.nextDate) : null;
@@ -104,6 +114,7 @@ export function derive(D) {
       quiet: a.kind === "active" && a.stage === "Applied" && idle !== null && idle >= FOLLOW_UP_DAYS && !(nextIn !== null && nextIn >= 0),
       isOutcome: a.kind === "closed",
       stageColor: a.kind === "history" ? "var(--muted)" : colorOf(a.stage),
+      debrief: a.kind === "active" ? currentDebrief(a) : null,
     };
   };
   const active = D.active.map(enrich), closed = D.closed.map(enrich), history = D.history.map(enrich);

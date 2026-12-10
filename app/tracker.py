@@ -5,11 +5,17 @@ Status rules (same as the /status skill they replace):
   - Outcomes live in "closed" as "<Outcome> (YYYY-MM-DD)". Setting one moves it there.
   - "history" rows (old tracker, no status) move out the first time they get one.
   - Every status change and note becomes a dated timeline event.
+
+Debriefs: after a screen or interview, a 1-5 rating (how it went / how confident
+you feel about moving on) and a comment. Logging one doesn't change the stage;
+on an active application it replaces the next step with "Waiting to hear back"
+and a follow-up date, so the past interview stops showing as overdue.
 """
 import json
 import re
 import sqlite3
 from datetime import date as Date
+from datetime import timedelta
 
 from .db import get_meta, set_meta, transaction
 from .docs import enabled as docs_enabled
@@ -22,6 +28,8 @@ ADDED_EVENT_RE = re.compile(r"^Added as\s+(.+?)\s*$")
 FIELDS = ["found", "company", "role", "comp", "source", "next_step", "lesson", "folder", "posting_url", "verdict"]
 PREF_SLOTS = ("desktop", "mobile")   # appearance settings sync per device class
 PREFS_MAX_BYTES = 16_000
+RATINGS = range(1, 6)
+FOLLOW_UP_BUSINESS_DAYS = 5   # after a debrief, when to nudge them if they've gone quiet
 
 
 class NotFound(Exception):
@@ -47,6 +55,31 @@ def valid_date(value: str | None) -> str:
         raise Invalid(f"Not a date: {value!r} (use YYYY-MM-DD)")
 
 
+def add_business_days(day: str, n: int) -> str:
+    d = Date.fromisoformat(day)
+    while n > 0:
+        d += timedelta(days=1)
+        if d.weekday() < 5:
+            n -= 1
+    return d.isoformat()
+
+
+def waiting_step(day: str) -> str:
+    """The next step a debrief leaves behind. Starts with "Waiting" so it reads
+    right in the list; the date is what the follow-up reminder keys on."""
+    return f"Waiting to hear back; follow up if no word by {add_business_days(day, FOLLOW_UP_BUSINESS_DAYS)}"
+
+
+def valid_rating(value) -> int:
+    try:
+        r = int(value)
+    except (TypeError, ValueError):
+        raise Invalid("rating must be a whole number from 1 to 5")
+    if r not in RATINGS or str(value).strip() not in (str(r), f"{r}.0"):
+        raise Invalid("rating must be a whole number from 1 to 5")
+    return r
+
+
 def stage_of(status: str) -> str:
     s = (status or "").lower()
     for st in STAGES + OUTCOMES:
@@ -66,9 +99,15 @@ def _row(conn: sqlite3.Connection, app_id: int) -> sqlite3.Row:
 
 def _events(conn, app_id: int) -> list[dict]:
     rows = conn.execute(
-        "SELECT id, date, text, kind, source FROM events WHERE application_id = ? ORDER BY date, id", (app_id,)
+        "SELECT id, date, text, kind, source, round, rating FROM events WHERE application_id = ? ORDER BY date, id", (app_id,)
     ).fetchall()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        e = dict(r)
+        if e["kind"] != "debrief":      # round and rating only mean something on debriefs
+            del e["round"], e["rating"]
+        out.append(e)
+    return out
 
 
 def to_dict(conn, row: sqlite3.Row) -> dict:
@@ -94,6 +133,7 @@ def path_of(app: dict) -> dict:
     that didn't happen:
       - status events: "Added as X" and both ends of "Status: X → Y"
       - timeline or note text that starts with a stage name ("Recruiter screen; ...")
+      - a debrief whose round starts with a stage name
       - the current stage of an active application
     Skipped stages stay skipped (Applied → Interviewing doesn't imply a screen).
     exitKnown: for a closed application, whether a status event records the
@@ -113,6 +153,9 @@ def path_of(app: dict) -> dict:
         elif a:
             if a.group(1) in STAGES:
                 reached.add(a.group(1))
+        elif t["kind"] == "debrief":
+            if st := _starts_with_stage(t.get("round") or ""):
+                reached.add(st)
         elif st := _starts_with_stage(text):
             reached.add(st)
     if app["kind"] == "active" and app.get("stage") in STAGES:
@@ -270,11 +313,90 @@ def add_event(conn, app_id: int, text: str, date: str | None = None, kind: str =
 
 def delete_event(conn, app_id: int, event_id: int) -> dict:
     with transaction(conn):
-        cur = conn.execute("DELETE FROM events WHERE id = ? AND application_id = ? AND kind = 'note'", (event_id, app_id))
+        cur = conn.execute(
+            "DELETE FROM events WHERE id = ? AND application_id = ? AND kind IN ('note', 'debrief')", (event_id, app_id)
+        )
         if cur.rowcount == 0:
-            raise NotFound("No such note on this application (only notes can be deleted)")
+            raise NotFound("No such note or debrief on this application (only those can be deleted)")
         _touch(conn, app_id)
     return get_application(conn, app_id)
+
+
+def add_debrief(conn, app_id: int, data: dict, source: str = "app") -> dict:
+    """Log how a screen or interview went. data keys:
+      rating (1-5, required), comment, date (default today),
+      round (default: the current stage, for an active application),
+      next_step: set the next step to this instead of the default. Leave it out to
+        get "Waiting to hear back; follow up if no word by <date + 5 business days>" on an active
+        application; send null to leave the next step alone.
+    The stage doesn't change: that happens when they move you on or turn you down."""
+    rating = valid_rating(data.get("rating"))
+    comment = clean(data.get("comment"), 2000)
+    when = valid_date(data.get("date"))
+    with transaction(conn):
+        row = _row(conn, app_id)
+        stage = stage_of(row["status"]) if row["kind"] == "active" else ""
+        round_ = clean(data.get("round"), 120) or stage
+        if not round_:
+            raise Invalid("round is required (which screen or interview was it?)")
+        conn.execute(
+            "INSERT INTO events (application_id, date, text, kind, source, round, rating) VALUES (?, ?, ?, 'debrief', ?, ?, ?)",
+            (app_id, when, comment, source, round_, rating),
+        )
+        if "next_step" in data:
+            if data["next_step"] is not None:
+                conn.execute("UPDATE applications SET next_step = ? WHERE id = ?", (clean(data["next_step"], 1000), app_id))
+        elif row["kind"] == "active":
+            conn.execute("UPDATE applications SET next_step = ? WHERE id = ?", (waiting_step(when), app_id))
+        _touch(conn, app_id)
+    return get_application(conn, app_id)
+
+
+def update_debrief(conn, app_id: int, event_id: int, data: dict) -> dict:
+    """Edit a debrief's rating, comment, round or date. Never touches the next step."""
+    with transaction(conn):
+        _row(conn, app_id)
+        ev = conn.execute(
+            "SELECT * FROM events WHERE id = ? AND application_id = ? AND kind = 'debrief'", (event_id, app_id)
+        ).fetchone()
+        if not ev:
+            raise NotFound("No such debrief on this application")
+        changes = {}
+        if data.get("rating") is not None:
+            changes["rating"] = valid_rating(data["rating"])
+        if data.get("comment") is not None:
+            changes["text"] = clean(data["comment"], 2000)
+        if data.get("round") is not None:
+            changes["round"] = clean(data["round"], 120)
+            if not changes["round"]:
+                raise Invalid("round can't be empty")
+        if data.get("date") is not None:
+            changes["date"] = valid_date(data["date"])
+        if not changes:
+            raise Invalid("Nothing to change")
+        conn.execute(
+            f"UPDATE events SET {', '.join(f'{k} = ?' for k in changes)} WHERE id = ?", (*changes.values(), event_id)
+        )
+        _touch(conn, app_id)
+    return get_application(conn, app_id)
+
+
+def list_debriefs(conn) -> list[dict]:
+    """Every debrief as a flat row, oldest first, with where the application stands
+    now, so ratings can be compared with what happened next."""
+    rows = conn.execute(
+        """SELECT e.id, e.application_id, e.date, e.round, e.rating, e.text AS comment, e.source,
+                  a.company, a.role, a.kind, a.status
+           FROM events e JOIN applications a ON a.id = e.application_id
+           WHERE e.kind = 'debrief' ORDER BY e.date, e.id"""
+    ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        kind, status = d.pop("kind"), d.pop("status")
+        d["stage_now"] = "" if kind == "history" else stage_of(status)
+        out.append(d)
+    return out
 
 
 def set_inbox(conn, checked: str | None, review: list[str] | None) -> dict:
@@ -338,8 +460,19 @@ def import_all(conn, payload: dict) -> dict:
                 (kind, clean(a.get("status")), json.dumps(a.get("files") or []), *[clean(a.get(f), 1000) for f in FIELDS]),
             )
             for t in a.get("timeline") or []:
-                _add_event(conn, cur.lastrowid, valid_date(t.get("date")), clean(t.get("text"), 2000),
-                           t.get("kind") if t.get("kind") in ("timeline", "note", "status") else "timeline",
+                ek = t.get("kind") if t.get("kind") in ("timeline", "note", "status", "debrief") else "timeline"
+                if ek == "debrief":
+                    round_ = clean(t.get("round"), 120)
+                    if not round_:
+                        raise Invalid(f"a debrief for {a.get('company')!r} has no round")
+                    conn.execute(
+                        "INSERT INTO events (application_id, date, text, kind, source, round, rating) "
+                        "VALUES (?, ?, ?, 'debrief', ?, ?, ?)",
+                        (cur.lastrowid, valid_date(t.get("date")), clean(t.get("text"), 2000),
+                         clean(t.get("source")) or "import", round_, valid_rating(t.get("rating"))),
+                    )
+                    continue
+                _add_event(conn, cur.lastrowid, valid_date(t.get("date")), clean(t.get("text"), 2000), ek,
                            clean(t.get("source")) or "import")
         meta = payload.get("meta") or {}
         set_meta(conn, "inbox_checked", meta.get("inbox_checked") or "")
