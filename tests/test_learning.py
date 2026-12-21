@@ -197,6 +197,18 @@ def test_public_page_shows_only_what_is_public(client, anon):
     assert shown["title"] == "Shown step"
 
 
+def test_public_page_answers_head_like_get(client, anon):
+    track(client, public=True)
+    assert anon.head("/learning").status_code == 404            # unpublished: same answer as GET
+    assert anon.head("/api/public/learning").status_code == 404
+    publish(client)
+    r = anon.head("/learning")
+    assert r.status_code == 200 and r.content == b""
+    assert r.headers["content-type"].startswith("text/html")
+    assert "default-src 'none'" in r.headers["content-security-policy"]
+    assert anon.head("/api/public/learning").status_code == 200
+
+
 def test_public_page_escapes_everything(client, anon):
     t = track(client, title="<script>alert(1)</script>", public=True)
     milestone(client, t["id"], title="<img src=x onerror=alert(1)>")

@@ -159,7 +159,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     PUBLIC_HEADERS = {"Cache-Control": "public, max-age=60", "X-Content-Type-Options": "nosniff",
                       "Referrer-Policy": "strict-origin-when-cross-origin"}
 
-    @app.get("/learning", include_in_schema=False)
+    # HEAD too: some link checkers and preview bots ask with HEAD before (or instead of) GET.
+    @app.api_route("/learning", methods=["GET", "HEAD"], include_in_schema=False)
     def public_page(request: Request, preview: int = 0, conn=Depends(db)):
         published = learning.get_settings(conn)["published"]
         previewing = bool(preview) and signed_in(request)
@@ -172,7 +173,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             headers["Cache-Control"] = "private, no-store"
         return HTMLResponse(html, headers=headers)
 
-    @app.get("/api/public/learning")
+    @app.api_route("/api/public/learning", methods=["GET", "HEAD"])
     def public_learning(conn=Depends(db)):
         if not learning.get_settings(conn)["published"]:
             raise HTTPException(404, "Not published")
