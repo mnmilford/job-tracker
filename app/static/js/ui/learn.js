@@ -23,6 +23,7 @@ const ICON = {
   globe: `<svg class="ico" aria-hidden="true" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c1.8 1.7 2.6 3.7 2.6 6s-.8 4.3-2.6 6c-1.8-1.7-2.6-3.7-2.6-6S6.2 3.7 8 2Z"/></svg>`,
   lock: `<svg class="ico" aria-hidden="true" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>`,
   link: `<svg class="ico" aria-hidden="true" viewBox="0 0 16 16"><path d="M6.5 9.5 13 3M9 3h4v4M12 9.5V13H3V4h3.5"/></svg>`,
+  calendar: `<svg class="ico" aria-hidden="true" viewBox="0 0 16 16"><rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3M6 10h4M8.5 8.5 10 10l-1.5 1.5"/></svg>`,
   check: `<svg class="lm-svg" aria-hidden="true" viewBox="0 0 16 16"><circle class="lm-ring" cx="8" cy="8" r="6.2"/><circle class="lm-fill" cx="8" cy="8" r="3.4"/><path class="lm-tick" d="m5.2 8.2 1.9 1.9 3.8-4"/></svg>`,
 };
 
@@ -117,6 +118,8 @@ function trackCard(t) {
         title="${t.public ? "On your public page. Click to make it private." : "Private. Click to put it on your public page."}">${t.public ? ICON.globe : ICON.lock}<span>${t.public ? "Public" : "Private"}</span></button>
       <span class="spacer"></span>
       ${t.minutes ? `<span class="lt-hours tnum" title="Time logged on this track">${dur(t.minutes)}</span>` : ""}
+      ${t.milestones.some((m) => (m.status === "planned" || m.status === "active") && m.target)
+        ? `<button type="button" class="btn icon sm ghost" data-act="reschedule" data-f="tres:${t.id}" aria-label="Reschedule ${esc(t.title)}" title="Reschedule: move the dates">${ICON.calendar}</button>` : ""}
       <button type="button" class="btn sm ghost" data-act="log" data-f="tlog:${t.id}" title="Log time on this track" aria-label="Log time on ${esc(t.title)}">${ICON.plus}<span>Log</span></button>
       <button type="button" class="btn icon sm ghost" data-act="edit-track" data-f="tedit:${t.id}" aria-label="Edit ${esc(t.title)}" title="Edit track">${ICON.more}</button>
     </header>
@@ -225,6 +228,7 @@ async function onClick(e) {
     case "share": forms.openShare(); break;
     case "new-track": forms.openTrack(null); break;
     case "edit-track": if (t) forms.openTrack(t); break;
+    case "reschedule": if (t) forms.openReschedule(t); break;
     case "log": forms.openSession({ trackId: t?.id }); break;
     case "log-day": forms.openSession({ date: b.dataset.date }); break;
     case "goal": forms.openGoal(); break;
@@ -241,7 +245,11 @@ async function onClick(e) {
     case "cycle":
       if (m) {
         const next = NEXT_STATUS[m.status];
-        run(`m${m.id}`, () => actions.updateMilestone(m.id, { status: next }, next === "done" ? `Done: ${m.title}` : `${m.title}: ${STATUS_LABEL[next].toLowerCase()}`));
+        run(`m${m.id}`, async () => {
+          await actions.updateMilestone(m.id, next === "done" ? { status: next, done_on: iso(today()) } : { status: next },
+            next === "done" ? `Done: ${m.title}` : `${m.title}: ${STATUS_LABEL[next].toLowerCase()}`);
+          if (next === "done") forms.nudgeAfterDone(m);
+        });
       }
       break;
   }

@@ -106,5 +106,24 @@ export const createMilestone = (trackId, body) => learn("POST", `/tracks/${track
 export const updateMilestone = (id, body, message = "Saved") => learn("PATCH", `/milestones/${id}`, body, message);
 export const deleteMilestone = (m) => learn("DELETE", `/milestones/${m.id}`, undefined, "Milestone deleted");
 
+/**
+ * Move a track's target dates in one go (learning.reschedule_track). body: mode "shift" (days, after?),
+ * "fit" (finish) or "set" (dates: [{id, target}]); dry_run previews without saving.
+ * A real move toasts with an Undo that puts every date back. message: text, or (n moved) => text.
+ */
+export async function rescheduleTrack(trackId, body, message) {
+  const path = `/api/learning/tracks/${trackId}/reschedule`;
+  body = { ...body, today: iso(today()) };   // your date, not the server's (it may be on UTC)
+  if (body.dry_run) return api("POST", path, body);
+  const out = await api("POST", path, body);
+  const n = out.moved.length;
+  const undo = n ? async () => {
+    await api("POST", path, { mode: "set", dates: out.moved.map((m) => ({ id: m.id, target: m.from })) });
+    await after(null, "Dates put back");
+  } : undefined;
+  await after(null, n ? (typeof message === "function" ? message(n) : message) || `Moved ${n} ${n === 1 ? "milestone" : "milestones"}` : "Nothing to move", undo);
+  return out;
+}
+
 /** Public page and weekly goal. Any of: published, name, headline, intro, links, show_hours, show_scores, show_heatmap, goal_minutes. */
 export const saveLearningSettings = (body, message = "Saved") => learn("PATCH", "/settings", body, message);

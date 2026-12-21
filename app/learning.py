@@ -13,6 +13,7 @@ Sessions never appear one by one. The public page gets their minutes added up pe
 day and per track, and practice-test scores when settings.show_scores is on. Notes,
 sources and ids stay private. public_view() is the only thing the public page reads.
 """
+import math
 import re
 from datetime import date as Date
 from datetime import timedelta
@@ -302,6 +303,106 @@ def update_milestone(conn, milestone_id, data: dict) -> dict:
             _move(conn, "milestones", row, data["move"], "WHERE track_id = ?", (row["track_id"],))
         bump_revision(conn)
     return _milestone(_milestone_row(conn, milestone_id))
+
+
+RESCHEDULE_MODES = ("shift", "fit", "set")
+MAX_SHIFT_DAYS = 366
+
+
+def _round_half_up(x: float) -> int:
+    """Rounds .5 up, like JavaScript's Math.round, so the demo's mock API agrees."""
+    return math.floor(x + 0.5)
+
+
+def _callers_today(value) -> Date:
+    """The browser's date, if it sent one within a day of the server's (the server may
+    run on UTC, a day ahead of the evening in the US); otherwise the server's."""
+    server = Date.today()
+    try:
+        d = Date.fromisoformat(valid_date(value)) if value not in (None, "") else server
+    except Invalid:
+        return server
+    return d if abs((d - server).days) <= 1 else server
+
+
+def reschedule_track(conn, track_id, data: dict, today: Date | None = None) -> dict:
+    """Move a track's target dates in one go.
+
+    mode "shift": every open milestone with a target moves by `days` (negative pulls
+      the plan in). With `after` (a milestone id in this track), only the ones listed
+      after it move: that's the "finished early, pull the rest in" nudge.
+    mode "fit": re-space the open milestones between today and a new `finish` date.
+      The latest target lands on `finish`; the rest keep their proportions. Overdue
+      ones count from their own dates, so a plan that's slipped gets spread out again.
+    mode "set": `dates` is a list of {id, target}; used to undo either of the above.
+
+    Open means planned or in progress; done and dropped milestones never move. A
+    milestone that's on time never gets pulled into the past, and pulling the plan in
+    leaves overdue ones where they are. `today` is the caller's date (see
+    _callers_today). With
+    `dry_run`, nothing is written: the reply says what would move.
+    Returns {"track_id", "moved": [{id, title, from, to}]}.
+    """
+    today = today or _callers_today(data.get("today"))
+    mode = choice(data.get("mode"), RESCHEDULE_MODES, "mode")
+    dry_run = bool(data.get("dry_run"))
+    with transaction(conn):
+        track = _track_row(conn, track_id)
+        rows = [dict(r) for r in conn.execute(
+            "SELECT * FROM milestones WHERE track_id = ? ORDER BY position, id", (track["id"],))]
+        by_id = {r["id"]: r for r in rows}
+        plan: dict[int, str] = {}
+
+        if mode == "set":
+            dates = data.get("dates")
+            if not isinstance(dates, list) or not dates:
+                raise Invalid("dates must be a list of {id, target}")
+            for item in dates:
+                if not isinstance(item, dict):
+                    raise Invalid("dates must be a list of {id, target}")
+                mid = whole(item.get("id"), "id", 1, 2**62)
+                if mid not in by_id:
+                    raise Invalid(f"Milestone {mid} isn't in this track")
+                plan[mid] = optional_date(item.get("target"))
+        else:
+            scope = rows
+            if data.get("after") not in (None, ""):
+                after = whole(data["after"], "after", 1, 2**62)
+                if after not in by_id:
+                    raise Invalid(f"Milestone {after} isn't in this track")
+                scope = rows[[r["id"] for r in rows].index(after) + 1:]
+            scope = [r for r in scope if r["status"] in ("planned", "active") and r["target"]]
+            if mode == "shift":
+                days = whole(data.get("days"), "days", -MAX_SHIFT_DAYS, MAX_SHIFT_DAYS)
+                for r in scope:
+                    if days < 0 and r["target"] < today.isoformat():
+                        continue
+                    plan[r["id"]] = (Date.fromisoformat(r["target"]) + timedelta(days=days)).isoformat()
+            else:
+                finish = Date.fromisoformat(valid_date(data.get("finish")))
+                if finish <= today:
+                    raise Invalid("Pick a finish date after today")
+                dates = [Date.fromisoformat(r["target"]) for r in scope]
+                if not dates:
+                    raise Invalid("Nothing in this track is open with a target date")
+                # The plan runs from today (or its earliest overdue target) to its last
+                # target; that span is stretched or squeezed onto today..finish.
+                start, last = min(min(dates), today), max(dates)
+                span = (last - start).days
+                for r, d in zip(scope, dates):
+                    offset = _round_half_up((d - start).days * (finish - today).days / span) if span else (finish - today).days
+                    plan[r["id"]] = (today + timedelta(days=offset)).isoformat()
+            # Pulling the plan in never makes an on-time milestone overdue.
+            floor = today.isoformat()
+            plan = {mid: (max(d, floor) if by_id[mid]["target"] >= floor else d) for mid, d in plan.items()}
+
+        moved = [{"id": r["id"], "title": r["title"], "from": r["target"], "to": plan[r["id"]]}
+                 for r in rows if r["id"] in plan and plan[r["id"]] != r["target"]]
+        if moved and not dry_run:
+            for m in moved:
+                conn.execute("UPDATE milestones SET target = ? WHERE id = ?", (m["to"], m["id"]))
+            bump_revision(conn)
+    return {"track_id": track["id"], "moved": moved}
 
 
 def delete_milestone(conn, milestone_id) -> dict:

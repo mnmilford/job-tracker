@@ -225,6 +225,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def create_milestone(track_id: int, data: dict = Body(...), _: str = Depends(writer), conn=Depends(db)):
         return learning.create_milestone(conn, track_id, data)
 
+    @app.post("/api/learning/tracks/{track_id}/reschedule")
+    def reschedule_track(track_id: int, data: dict = Body(...), _: str = Depends(writer), conn=Depends(db)):
+        return learning.reschedule_track(conn, track_id, data)
+
     @app.patch("/api/learning/milestones/{milestone_id}")
     def update_milestone(milestone_id: int, data: dict = Body(...), _: str = Depends(writer), conn=Depends(db)):
         return learning.update_milestone(conn, milestone_id, data)

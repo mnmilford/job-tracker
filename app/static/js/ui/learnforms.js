@@ -1,7 +1,8 @@
-// Learning dialogs: log time, track, milestone, weekly goal, and Share (the
-// public page). Each is built once and reused. Writes go through core/actions.js.
+// Learning dialogs: log time, track, milestone, weekly goal, Share (the public
+// page) and Reschedule, plus the nudge to move the rest of a track when a
+// milestone is finished early or late. Each dialog is built once and reused. Writes go through core/actions.js.
 import { state } from "../core/state.js";
-import { esc, iso, today } from "../core/format.js";
+import { esc, iso, today, parse, addDays, fmt } from "../core/format.js";
 import { KIND_LABEL, STATUS_LABEL, SESSION_LABEL, dur } from "../core/learnmodel.js";
 import * as actions from "../core/actions.js";
 import { toast } from "./toast.js";
@@ -281,11 +282,13 @@ async function submitMilestone(f) {
   const title = f.title.value.trim();
   if (!title) { Mi.msg.textContent = "Give it a title."; f.title.focus(); return false; }
   const kind = f.dataset.kind, status = f.status.value;
+  const before = ms;
   await actions.updateMilestone(ms.id, {
     title, kind, status, target: f.target.value, url: f.url.value.trim(), detail: f.detail.value.trim(), public: f.public.checked,
     pass_mark: kind === "exam" && f.pass_mark.value !== "" ? Number(f.pass_mark.value) : null,
     ...(status === "done" ? { done_on: f.done_on.value } : {}),
   });
+  if (status === "done" && before.status !== "done") nudgeAfterDone({ ...before, target: f.target.value || before.target }, f.done_on.value || iso(today()));
 }
 
 // ---------------------------------------------------------------------------
@@ -389,4 +392,145 @@ async function submitShare(f) {
   }
   const was = M.settings.published;
   await actions.saveLearningSettings(body, body.published && !was ? "Your page is live" : !body.published && was ? "Your page is off" : "Saved");
+}
+
+// ---------------------------------------------------------------------------
+// Reschedule: move a track's open target dates in one go, and the nudge that
+// offers it when a milestone is finished early or late.
+// ---------------------------------------------------------------------------
+const dayDiff = (a, b) => Math.round((parse(a) - parse(b)) / 864e5);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const QUICK_SHIFTS = [[-14, "2 weeks sooner"], [-7, "1 week sooner"], [7, "1 week later"]];
+const isOpen = (m) => (m.status === "planned" || m.status === "active") && m.target;
+
+let R = null, rTrack = null, rTimer = null, rSeq = 0, rCount = 0, rBase = "";   // rBase: the finish date the dialog opened with
+
+function buildReschedule() {
+  R = makeDialog("lr", "lr-dlg", `
+    <div class="dlg-head"><h2 id="lr-title">Reschedule</h2>${CLOSE}</div>
+    <div class="dlg-body">
+      <p class="lr-lead">Moves every open milestone with a target date. Done ones stay where they are, and pulling the plan in won't make anything overdue.</p>
+      <div class="field"><span class="label">How</span>${seg("how", ["fit", "shift"], { fit: "Pick a new finish date", shift: "Move every date" })}</div>
+      <div class="field lr-fit"><label for="lr-finish">Finish by</label><input class="input" type="date" id="lr-finish" name="finish">
+        <span class="help">The last milestone lands on this date. The ones before it keep their spacing, squeezed or stretched to fit.</span></div>
+      <div class="field lr-shift"><label for="lr-days">Days</label><div class="ls-pct"><input class="input tnum" type="number" id="lr-days" name="days" min="-366" max="366" step="1" inputmode="numeric"><span>days</span></div>
+        <span class="help">Negative pulls the plan in. Positive pushes it out.</span></div>
+      <div class="ls-quick lr-quick" role="group" aria-label="Quick moves">${QUICK_SHIFTS.map(([d, l]) => `<button type="button" class="btn sm" data-shift="${d}">${l}</button>`).join("")}</div>
+      <div class="lr-preview"></div>
+      <p class="sr-only" aria-live="polite" data-lr-summary></p>
+    </div>
+    <div class="dlg-foot"><span class="form-msg" role="alert"></span><button class="btn ghost" type="button" data-close>Cancel</button><button class="btn primary" type="submit">Move dates</button></div>`,
+    submitReschedule);
+  const f = R.form;
+  wireSeg(f, "how", () => { syncReschedule(); preview(); });
+  f.finish.addEventListener("input", () => preview(250));
+  f.days.addEventListener("input", () => preview(250));
+  // Quick moves are measured from the plan as it stands: "1 week sooner" is always 7 days.
+  R.dlg.querySelector(".lr-quick").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-shift]");
+    if (!b) return;
+    const d = Number(b.dataset.shift);
+    if (f.dataset.how === "fit") f.finish.value = iso(addDays(d, parse(rBase)));
+    else f.days.value = d;
+    preview();
+  });
+}
+
+const lastTarget = () => rTrack.milestones.filter(isOpen).reduce((d, m) => (m.target > d ? m.target : d), "");
+
+function syncReschedule() {
+  const f = R.form;
+  f.querySelector(".lr-fit").hidden = f.dataset.how !== "fit";
+  f.querySelector(".lr-shift").hidden = f.dataset.how !== "shift";
+}
+
+function body(dryRun) {
+  const f = R.form;
+  return f.dataset.how === "fit"
+    ? { mode: "fit", finish: f.finish.value, dry_run: dryRun }
+    : { mode: "shift", days: Number(f.days.value || 0), dry_run: dryRun };
+}
+
+function setSubmit(n) {
+  rCount = n;
+  const b = R.dlg.querySelector('[type="submit"]');
+  b.textContent = n ? `Move ${plural(n, "milestone", "milestones")}` : "Move dates";
+  b.disabled = !n;
+}
+
+/** Ask the server what would move (dry run) and list it: the server's rule is the only one.
+ *  The Move button stays off until the answer for the current inputs is in. */
+function preview(wait = 0) {
+  clearTimeout(rTimer);
+  rSeq += 1;
+  setSubmit(0);
+  rTimer = setTimeout(async () => {
+    const box = R.dlg.querySelector(".lr-preview"), say = R.dlg.querySelector("[data-lr-summary]"), seq = rSeq;
+    const open = rTrack.milestones.filter(isOpen);
+    let moved = [];
+    try {
+      moved = (await actions.rescheduleTrack(rTrack.id, body(true))).moved;
+    } catch (err) {
+      if (seq !== rSeq) return;
+      box.innerHTML = `<p class="lr-note">${esc(err.message || "Can't preview that")}</p>`;
+      say.textContent = err.message || "Can't preview that";
+      return;
+    }
+    if (seq !== rSeq) return;
+    const to = new Map(moved.map((m) => [m.id, m.to]));
+    box.innerHTML = `<ol class="lr-list">${open.map((m) => {
+      const next = to.get(m.id), d = next ? dayDiff(next, m.target) : 0;
+      return `<li class="${next ? "moves" : ""}"><span class="lr-t ellipsis">${esc(m.title)}</span>
+        <span class="lr-d tnum">${next ? `<s>${esc(fmt(m.target))}</s> → <b>${esc(fmt(next))}</b> <span class="lr-delta ${d < 0 ? "sooner" : "later"}">${d > 0 ? "+" : ""}${d}d</span>` : esc(fmt(m.target))}</span></li>`;
+    }).join("")}</ol>${moved.length ? "" : `<p class="lr-note">Nothing would move.</p>`}`;
+    say.textContent = moved.length ? `${plural(moved.length, "milestone", "milestones")} would move` : "Nothing would move";
+    setSubmit(moved.length);
+  }, wait);
+}
+
+export function openReschedule(t) {
+  if (!R) buildReschedule();
+  rTrack = t;
+  const f = R.form;
+  f.reset();
+  R.dlg.querySelector("#lr-title").textContent = `Reschedule ${t.title}`;
+  const tomorrow = iso(addDays(1)), last = lastTarget();
+  f.finish.value = rBase = last > tomorrow ? last : tomorrow;
+  f.finish.min = tomorrow;
+  f.days.value = -7;
+  setSeg(f, "how", "fit");
+  syncReschedule();
+  setSubmit(0);
+  R.dlg.querySelector(".lr-preview").innerHTML = "";
+  R.dlg.querySelector("[data-lr-summary]").textContent = "";
+  R.show(f.finish);
+  preview();
+}
+
+async function submitReschedule() {
+  if (!rCount) return false;
+  await actions.rescheduleTrack(rTrack.id, body(false), (n) => `Moved ${plural(n, "milestone", "milestones")} in ${rTrack.title}`);
+}
+
+/**
+ * After a milestone is marked done: if it was finished before or after its target and
+ * open milestones follow it, offer to move the rest of the track by the same number of
+ * days. `m` is the milestone as it was before the change.
+ */
+export function nudgeAfterDone(m, doneOn = iso(today())) {
+  if (!m?.target) return;
+  const t = L()?.trackById[String(m.trackId ?? m.track_id)];
+  if (!t) return;
+  const days = dayDiff(doneOn, m.target);
+  if (!days || Math.abs(days) > 366) return;
+  const i = t.milestones.findIndex((x) => x.id === m.id);
+  const rest = t.milestones.slice(i + 1).filter((x) => isOpen(x) && !(days < 0 && x.target < doneOn));   // pulling in leaves overdue ones alone
+  if (!rest.length) return;
+  const span = plural(Math.abs(days), "day", "days");
+  toast(`Done: ${m.title}, ${span} ${days < 0 ? "early" : "late"}.`, {
+    action: days < 0 ? `Pull the rest in ${span}` : `Push the rest out ${span}`,
+    ms: 8000,
+    onAction: () => actions.rescheduleTrack(t.id, { mode: "shift", days, after: m.id },
+      (n) => `${days < 0 ? "Pulled in" : "Pushed out"} ${plural(n, "milestone", "milestones")}`),
+  });
 }

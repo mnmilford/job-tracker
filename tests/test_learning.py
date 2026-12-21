@@ -264,3 +264,134 @@ def test_bad_learning_import_changes_nothing(client):
     bad = {"applications": [], "learning": {"tracks": [{"title": "X", "milestones": [{"title": "M", "url": "javascript:x"}]}]}}
     assert client.post("/api/import", json=bad, headers=BEARER).status_code == 422
     assert [t["title"] for t in client.get("/api/learning").json()["tracks"]] == ["Before"]
+
+
+# ---------- reschedule ----------
+
+def ahead(n: int) -> str:
+    return (date.today() + timedelta(days=n)).isoformat()
+
+
+def targets(client, track_id) -> list:
+    t = next(x for x in client.get("/api/learning", headers=H).json()["tracks"] if x["id"] == track_id)
+    return [m["target"] for m in t["milestones"]]
+
+
+def plan(client):
+    """Done, then four open milestones a week apart, then a dropped one."""
+    t = track(client)
+    ms = [milestone(client, t["id"], title="Done", status="done", target=ago(3))]
+    ms += [milestone(client, t["id"], title=f"Week {i}", target=ahead(7 * i)) for i in range(1, 5)]
+    ms.append(milestone(client, t["id"], title="Dropped", status="dropped", target=ahead(40)))
+    return t, ms
+
+
+def resched(client, track_id, **body):
+    return client.post(f"/api/learning/tracks/{track_id}/reschedule", json=body, headers=H)
+
+
+def test_shift_moves_open_milestones_only(client):
+    t, ms = plan(client)
+    r = resched(client, t["id"], mode="shift", days=-3)
+    assert r.status_code == 200, r.text
+    assert [m["title"] for m in r.json()["moved"]] == ["Week 1", "Week 2", "Week 3", "Week 4"]
+    assert targets(client, t["id"]) == [ago(3), ahead(4), ahead(11), ahead(18), ahead(25), ahead(40)]
+
+
+def test_shift_after_a_milestone_moves_only_the_rest(client):
+    t, ms = plan(client)
+    resched(client, t["id"], mode="shift", days=-4, after=ms[2]["id"])
+    assert targets(client, t["id"]) == [ago(3), ahead(7), ahead(14), ahead(17), ahead(24), ahead(40)]
+
+
+def test_pulling_in_never_lands_before_today(client):
+    t, ms = plan(client)
+    resched(client, t["id"], mode="shift", days=-10)
+    assert targets(client, t["id"])[1:5] == [TODAY, ahead(4), ahead(11), ahead(18)]
+
+
+def test_fit_respaces_to_the_new_finish(client):
+    t, ms = plan(client)
+    r = resched(client, t["id"], mode="fit", finish=ahead(14))
+    assert r.status_code == 200, r.text
+    # 7, 14, 21, 28 days out squeezed to end at 14: x0.5
+    assert targets(client, t["id"]) == [ago(3), ahead(4), ahead(7), ahead(11), ahead(14), ahead(40)]
+
+
+def test_fit_can_stretch_and_keeps_order(client):
+    t, ms = plan(client)
+    resched(client, t["id"], mode="fit", finish=ahead(42))
+    got = targets(client, t["id"])[1:5]
+    assert got == [ahead(11), ahead(21), ahead(32), ahead(42)] and got == sorted(got)
+
+
+def test_dry_run_writes_nothing(client):
+    t, ms = plan(client)
+    before = targets(client, t["id"])
+    r = resched(client, t["id"], mode="fit", finish=ahead(10), dry_run=True)
+    assert len(r.json()["moved"]) == 4
+    assert targets(client, t["id"]) == before
+
+
+def test_set_undoes_a_reschedule(client):
+    t, ms = plan(client)
+    before = targets(client, t["id"])
+    moved = resched(client, t["id"], mode="shift", days=-10).json()["moved"]
+    r = resched(client, t["id"], mode="set", dates=[{"id": m["id"], "target": m["from"]} for m in moved])
+    assert r.status_code == 200, r.text
+    assert targets(client, t["id"]) == before
+
+
+def test_reschedule_rejects_bad_input(client):
+    t, ms = plan(client)
+    other = track(client, title="Other")
+    stray = milestone(client, other["id"], target=ahead(5))
+    for body in ({"mode": "warp"}, {"mode": "shift", "days": 400}, {"mode": "shift", "days": 1.5},
+                 {"mode": "fit", "finish": TODAY}, {"mode": "fit", "finish": "soon"},
+                 {"mode": "shift", "days": 2, "after": stray["id"]},
+                 {"mode": "set", "dates": [{"id": stray["id"], "target": TODAY}]}, {"mode": "set", "dates": []}):
+        assert resched(client, t["id"], **body).status_code == 422, body
+    empty = track(client, title="Empty")
+    milestone(client, empty["id"], title="No date")
+    assert resched(client, empty["id"], mode="fit", finish=ahead(5)).status_code == 422
+    assert resched(client, 9999, mode="shift", days=1).status_code == 404
+
+
+def test_reschedule_needs_a_writer(client, anon):
+    t, ms = plan(client)
+    assert anon.post(f"/api/learning/tracks/{t['id']}/reschedule", json={"mode": "shift", "days": 1}).status_code == 401
+
+
+def test_fit_spreads_out_a_plan_that_has_slipped(client):
+    t = track(client)
+    ms = [milestone(client, t["id"], title=f"Late {i}", target=ago(n)) for i, n in enumerate((20, 10, 2))]
+    r = resched(client, t["id"], mode="fit", finish=ahead(18))
+    assert r.status_code == 200, r.text
+    # 20, 10 and 2 days ago span 18 days; mapped onto today..18 days out
+    assert targets(client, t["id"]) == [TODAY, ahead(10), ahead(18)]
+
+
+def test_fit_with_one_milestone_lands_on_the_finish(client):
+    t = track(client)
+    milestone(client, t["id"], title="Exam", target=ahead(30))
+    resched(client, t["id"], mode="fit", finish=ahead(12))
+    assert targets(client, t["id"]) == [ahead(12)]
+
+
+def test_pulling_in_leaves_overdue_milestones_alone(client):
+    t = track(client)
+    milestone(client, t["id"], title="Overdue", target=ago(5))
+    milestone(client, t["id"], title="Soon", target=ahead(2))
+    resched(client, t["id"], mode="shift", days=-3)
+    assert targets(client, t["id"]) == [ago(5), TODAY]
+    resched(client, t["id"], mode="shift", days=4)
+    assert targets(client, t["id"]) == [ahead(-1), ahead(4)]
+
+
+def test_reschedule_uses_the_callers_today_within_a_day(client):
+    t = track(client)
+    milestone(client, t["id"], title="Soon", target=ahead(3))
+    resched(client, t["id"], mode="shift", days=-10, today=ago(1))
+    assert targets(client, t["id"]) == [ago(1)]
+    resched(client, t["id"], mode="shift", days=2, today=ahead(20))   # too far off: server's date
+    assert targets(client, t["id"]) == [ahead(1)]

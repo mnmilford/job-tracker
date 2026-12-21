@@ -360,6 +360,44 @@
     bump();
     return clone(m);
   }
+  // Same rules as learning.reschedule_track(): shift, fit or set; open milestones only; an on-time one never lands before today, and pulling in leaves overdue ones alone.
+  function rescheduleTrack(trackId, d) {
+    const t = findTrack(trackId), mode = choice(d.mode, ["shift", "fit", "set"], "mode");
+    const rows = [...t.milestones].sort((a, b) => a.position - b.position || a.id - b.id);
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const plan = new Map();
+    const inTrack = (v, name) => { const id = whole(v, name, 1, Number.MAX_SAFE_INTEGER); if (!byId.has(id)) throw new ApiError(422, `Milestone ${id} isn't in this track`); return id; };
+    const own = todayIso(), asked = typeof d.today === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.today) && !Number.isNaN(Date.parse(d.today)) ? d.today : own;
+    const t0 = Math.abs(dayNum(asked) - dayNum(own)) <= 1 ? dayNum(asked) : dayNum(own);
+    if (mode === "set") {
+      if (!Array.isArray(d.dates) || !d.dates.length) throw new ApiError(422, "dates must be a list of {id, target}");
+      for (const item of d.dates) {
+        if (!item || typeof item !== "object") throw new ApiError(422, "dates must be a list of {id, target}");
+        plan.set(inTrack(item.id, "id"), optDate(item.target));
+      }
+    } else {
+      let scope = rows;
+      if (d.after != null && d.after !== "") { const a = inTrack(d.after, "after"); scope = rows.slice(rows.findIndex((r) => r.id === a) + 1); }
+      scope = scope.filter((r) => (r.status === "planned" || r.status === "active") && r.target);
+      if (mode === "shift") {
+        const days = whole(d.days, "days", -366, 366);
+        for (const r of scope) if (!(days < 0 && dayNum(r.target) < t0)) plan.set(r.id, fromDayNum(dayNum(r.target) + days));
+      } else {
+        const finish = dayNum(validDate(d.finish));
+        if (finish <= t0) throw new ApiError(422, "Pick a finish date after today");
+        if (!scope.length) throw new ApiError(422, "Nothing in this track is open with a target date");
+        const dates = scope.map((r) => dayNum(r.target));
+        const start = Math.min(t0, ...dates), span = Math.max(...dates) - start;
+        scope.forEach((r, i) => plan.set(r.id, fromDayNum(t0 + (span ? Math.round((dates[i] - start) * (finish - t0) / span) : finish - t0))));
+      }
+      const floor = fromDayNum(t0);
+      for (const [id, day] of plan) if (day < floor && byId.get(id).target >= floor) plan.set(id, floor);
+    }
+    const moved = rows.filter((r) => plan.has(r.id) && plan.get(r.id) !== r.target)
+      .map((r) => ({ id: r.id, title: r.title, from: r.target, to: plan.get(r.id) }));
+    if (moved.length && !d.dry_run) { for (const m of moved) byId.get(m.id).target = m.to; bump(); }
+    return { track_id: t.id, moved };
+  }
   function deleteMilestone(id) {
     const m = findMilestone(id), t = findTrack(m.track_id);
     t.milestones.splice(t.milestones.indexOf(m), 1);
@@ -443,6 +481,7 @@
       if (method === "DELETE") return deleteTrack(m[1]);
     }
     if (method === "POST" && (m = path.match(/^\/api\/learning\/tracks\/(\d+)\/milestones$/))) return createMilestone(m[1], body);
+    if (method === "POST" && (m = path.match(/^\/api\/learning\/tracks\/(\d+)\/reschedule$/))) return rescheduleTrack(m[1], body);
     if ((m = path.match(/^\/api\/learning\/milestones\/(\d+)$/))) {
       if (method === "PATCH") return updateMilestone(m[1], body);
       if (method === "DELETE") return deleteMilestone(m[1]);
