@@ -79,3 +79,32 @@ export const followedUp = (app) =>
 export const ghosted = (app) => setStatus(app, "Ghosted", { lesson: app.lesson || "No reply after applying." });
 
 export function markAllSeen() { markSeen(state.D); rederive(); emit("seen"); }
+
+// ---- Learning tracks ----
+async function learn(method, path, body, message, undo) {
+  const out = await api(method, `/api/learning${path}`, body);
+  await after(null, message, undo);
+  return out;
+}
+
+/** Log study time. body: track_id, minutes, date, kind (study|practice|build), score (practice only), milestone_id, note. */
+export const logSession = (body) => learn("POST", "/sessions", body, "Time logged");
+export const updateSession = (id, body) => learn("PATCH", `/sessions/${id}`, body, "Session saved");
+/** Delete a session, with an Undo that logs it again. */
+export const deleteSession = (s) => learn("DELETE", `/sessions/${s.id}`, undefined, "Session deleted", async () => {
+  const { id, source, ...rest } = s;
+  await learn("POST", "/sessions", rest, "Session restored");
+});
+
+export const createTrack = (body) => learn("POST", "/tracks", body, `Added ${body.title}`);
+/** body: title, summary, color, public, move (-1 | 1). */
+export const updateTrack = (id, body, message = "Saved") => learn("PATCH", `/tracks/${id}`, body, message);
+export const deleteTrack = (t) => learn("DELETE", `/tracks/${t.id}`, undefined, `Deleted ${t.title}`);
+
+export const createMilestone = (trackId, body) => learn("POST", `/tracks/${trackId}/milestones`, body, "Milestone added");
+/** body: title, kind, status, target, done_on, url, detail, pass_mark, public, move (-1 | 1). */
+export const updateMilestone = (id, body, message = "Saved") => learn("PATCH", `/milestones/${id}`, body, message);
+export const deleteMilestone = (m) => learn("DELETE", `/milestones/${m.id}`, undefined, "Milestone deleted");
+
+/** Public page and weekly goal. Any of: published, name, headline, intro, links, show_hours, show_scores, show_heatmap, goal_minutes. */
+export const saveLearningSettings = (body, message = "Saved") => learn("PATCH", "/settings", body, message);

@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/static/css/drawer.css">
 <link rel="stylesheet" href="/static/css/prefs.css">
 <link rel="stylesheet" href="/static/css/sankey.css">
+<link rel="stylesheet" href="/static/css/learn.css">
 <script>
   // Apply the saved theme before first paint, so a custom theme doesn't flash
   // the default. js/ui/prefs.js writes these keys; this only replays them.
@@ -34,6 +35,10 @@
     <h1 id="title">Job search</h1>
     <div class="topbar-sub" id="sub"><span class="live" id="live"><i aria-hidden="true"></i><span>Loading…</span></span></div>
   </div>
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button type="button" role="tab" id="tab-apps" data-tab="apps" aria-controls="main" aria-selected="true" title="Applications (T to switch)">Applications<span class="tab-n tnum" id="tab-apps-n"></span></button>
+    <button type="button" role="tab" id="tab-learn" data-tab="learn" aria-controls="learn" aria-selected="false" title="Learning (T to switch)">Learning<span class="tab-n tnum" id="tab-learn-n"></span></button>
+  </nav>
   <div class="topbar-search">
     <svg class="ico" aria-hidden="true" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
     <input id="q" class="input" type="search" placeholder="Search company, role, notes" aria-label="Search all applications" autocomplete="off">
@@ -58,6 +63,8 @@
   <main id="main" tabindex="-1" aria-label="Applications"></main>
   <aside id="rail" aria-label="Today and recent changes"></aside>
 </div>
+
+<main id="learn" class="learn-wrap" tabindex="-1" aria-label="Learning" hidden></main>
 
 <aside id="drawer" class="drawer" aria-label="Application details" hidden></aside>
 

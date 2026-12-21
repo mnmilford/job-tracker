@@ -8,6 +8,7 @@ import * as statusmenu from "./statusmenu.js";
 import * as quickadd from "./quickadd.js";
 import * as prefs from "./prefs.js";
 import * as sankey from "./sankey.js";
+import * as learnforms from "./learnforms.js";
 
 const typing = (el) => !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 const inLayer = (el) => !!el?.closest?.("dialog[open], .pop, [role=menu]");
@@ -31,9 +32,13 @@ function onKey(e) {
 
   // "?" first: it's Shift+/ on most layouts.
   if (k === "?") { done(); openHelp(); return; }
-  if (k === "/") { done(); const q = document.getElementById("q"); q?.focus(); q?.select(); return; }
+  if (k === "/") { if (state.view.tab === "learn") return; done(); const q = document.getElementById("q"); q?.focus(); q?.select(); return; }
   if (k === ",") { done(); prefs.open(); return; }
   if (k === "Escape") { if (drawer.isOpen()) { done(); drawer.close(); } return; }
+  if (k === "t" || k === "T") { done(); toggleTab(); return; }
+  if (k === "l" || k === "L") { done(); if (state.view.tab !== "learn") setView({ tab: "learn" }); learnforms.openSession(); return; }
+  // Everything below acts on the applications list.
+  if (state.view.tab === "learn") return;
   if (k === "n" || k === "N") { done(); quickadd.open(); return; }
 
   if (k === "j" || k === "ArrowDown" || k === "k" || k === "ArrowUp") {
@@ -72,6 +77,13 @@ function onKey(e) {
   }
 }
 
+function toggleTab() {
+  const tab = state.view.tab === "learn" ? "apps" : "learn";
+  if (tab === "learn" && drawer.isOpen()) drawer.close();
+  setView({ tab });
+  window.scrollTo(0, 0);
+}
+
 export function init() {
   document.addEventListener("keydown", onKey);
 }
@@ -97,6 +109,10 @@ const GROUPS = [
     ["One stage", K("1", "to", "5")],
     ["All stages", K("0")],
     ["Show or hide archive", K("a")],
+  ] },
+  { name: "Learning", rows: [
+    ["Switch between Applications and Learning", K("t")],
+    ["Log study time", K("l")],
   ] },
   { name: "This page", rows: [
     ["Flow chart", K("f")],

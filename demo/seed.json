@@ -31,5 +31,115 @@
      "timeline": [{"date": "2026-04-03", "text": "Added as Applied", "kind": "status", "source": "claude"}, {"date": "2026-04-10", "text": "Status: Applied → Interviewing", "kind": "status", "source": "claude"}, {"date": "2026-04-24", "text": "Status: Interviewing → Offer", "kind": "status", "source": "claude"}, {"date": "2026-05-01", "text": "Status: Offer → Hired", "kind": "status", "source": "claude"}]},
     {"kind": "history", "company": "Sundial AI", "role": "Solutions Architect", "lesson": "Domain was load-bearing; good framing reference for AI roles."},
     {"kind": "history", "company": "Pebble Payments", "role": "Senior TAM", "lesson": "Resume led with management scope."}
-  ]
+  ],
+  "learning": {
+    "tracks": [
+      {
+        "id": 1,
+        "title": "Salesforce Platform Administrator",
+        "color": "teal",
+        "public": true,
+        "summary": "Years of CRM admin on another platform; now proving it on Salesforce. Everything I read about gets built in a free Developer org.",
+        "milestones": [
+          {"id": 1, "title": "Developer org, and the Admin Beginner trail", "kind": "course", "status": "done", "done_on": "2026-10-05", "detail": "Set up a free Developer Edition org to build in alongside every module.", "url": "https://example.com/trailhead"},
+          {"id": 2, "title": "Security model: profiles, permission sets, sharing", "kind": "step", "status": "done", "done_on": "2026-10-20", "detail": "The biggest difference from what I knew. Rebuilt a three-team sharing setup from org-wide defaults up."},
+          {"id": 3, "title": "Objects, record types and page layouts", "kind": "step", "status": "done", "done_on": "2026-11-03"},
+          {"id": 4, "title": "Automation with Flow", "kind": "step", "status": "active", "target": "2026-11-21", "detail": "Record-triggered and screen flows, rebuilding three automations I used to run elsewhere."},
+          {"id": 5, "title": "Reports, dashboards and data tools", "kind": "step", "status": "planned", "target": "2026-11-29"},
+          {"id": 6, "title": "Platform Administrator exam", "kind": "exam", "status": "planned", "target": "2026-12-16", "pass_mark": 65}
+        ]
+      },
+      {
+        "id": 2,
+        "title": "Agents and MCP labs",
+        "color": "violet",
+        "public": true,
+        "summary": "Small, real builds that show how I'd let AI agents near company systems: what they can touch, what they can't, and how you'd know.",
+        "milestones": [
+          {"id": 7, "title": "Connector inventory with allow, ask and deny rules", "kind": "lab", "status": "done", "done_on": "2026-10-27", "detail": "Every tool my agents can reach, with an owner, the data it touches, and a review date.", "url": "https://example.com/labs/connectors"},
+          {"id": 8, "title": "MCP server for my own tracker, read-only first", "kind": "lab", "status": "active", "target": "2026-11-25"},
+          {"id": 9, "title": "An agent on a CRM through a least-privilege integration user", "kind": "lab", "status": "planned", "target": "2026-12-21"},
+          {"id": 10, "title": "Evals: three models on forty invented emails", "kind": "lab", "status": "planned"}
+        ]
+      },
+      {
+        "id": 3,
+        "title": "CompTIA Security+",
+        "color": "amber",
+        "public": true,
+        "summary": "The security baseline: least privilege, logging, incident response. Taken alongside the agent labs, which put it to work.",
+        "milestones": [
+          {"id": 11, "title": "Cold diagnostic practice test", "kind": "step", "status": "done", "done_on": "2026-11-06"},
+          {"id": 12, "title": "Threats, architecture and operations domains", "kind": "step", "status": "active", "target": "2026-12-15"},
+          {"id": 13, "title": "Security+ exam", "kind": "exam", "status": "planned", "target": "2027-01-28", "pass_mark": 83}
+        ]
+      },
+      {
+        "id": 4,
+        "title": "Spanish",
+        "color": "rose",
+        "public": false,
+        "summary": "Just for me.",
+        "milestones": [
+          {"id": 14, "title": "A2 by summer", "kind": "step", "status": "active"}
+        ]
+      }
+    ],
+    "sessions": [
+      {"id": 1, "track_id": 2, "milestone_id": 7, "date": "2026-10-03", "minutes": 120, "kind": "build", "score": null, "note": "", "source": "dashboard"},
+      {"id": 2, "track_id": 4, "milestone_id": null, "date": "2026-10-04", "minutes": 30, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 3, "track_id": 1, "milestone_id": 1, "date": "2026-10-05", "minutes": 90, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 4, "track_id": 1, "milestone_id": 1, "date": "2026-10-06", "minutes": 90, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 5, "track_id": 1, "milestone_id": 1, "date": "2026-10-07", "minutes": 90, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 6, "track_id": 1, "milestone_id": 1, "date": "2026-10-08", "minutes": 45, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 7, "track_id": 2, "milestone_id": 7, "date": "2026-10-10", "minutes": 120, "kind": "build", "score": null, "note": "", "source": "dashboard"},
+      {"id": 8, "track_id": 4, "milestone_id": null, "date": "2026-10-11", "minutes": 30, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 9, "track_id": 1, "milestone_id": 1, "date": "2026-10-12", "minutes": 45, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 10, "track_id": 1, "milestone_id": 1, "date": "2026-10-14", "minutes": 60, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 11, "track_id": 1, "milestone_id": 1, "date": "2026-10-15", "minutes": 90, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 12, "track_id": 1, "milestone_id": 1, "date": "2026-10-19", "minutes": 60, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 13, "track_id": 1, "milestone_id": 2, "date": "2026-10-20", "minutes": 60, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 14, "track_id": 1, "milestone_id": 2, "date": "2026-10-21", "minutes": 60, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 15, "track_id": 1, "milestone_id": 2, "date": "2026-10-22", "minutes": 90, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 16, "track_id": 2, "milestone_id": 7, "date": "2026-10-24", "minutes": 180, "kind": "build", "score": null, "note": "", "source": "dashboard"},
+      {"id": 17, "track_id": 4, "milestone_id": null, "date": "2026-10-25", "minutes": 30, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 18, "track_id": 1, "milestone_id": 2, "date": "2026-10-26", "minutes": 60, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 35, "track_id": 1, "milestone_id": 6, "date": "2026-10-26", "minutes": 105, "kind": "practice", "score": 61, "note": "Full-length practice exam.", "source": "dashboard"},
+      {"id": 19, "track_id": 1, "milestone_id": 2, "date": "2026-10-27", "minutes": 90, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 20, "track_id": 1, "milestone_id": 2, "date": "2026-10-28", "minutes": 90, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 21, "track_id": 1, "milestone_id": 2, "date": "2026-10-29", "minutes": 60, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 22, "track_id": 2, "milestone_id": 8, "date": "2026-10-31", "minutes": 180, "kind": "build", "score": null, "note": "", "source": "dashboard"},
+      {"id": 23, "track_id": 4, "milestone_id": null, "date": "2026-11-01", "minutes": 30, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 24, "track_id": 1, "milestone_id": 2, "date": "2026-11-02", "minutes": 90, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 36, "track_id": 1, "milestone_id": 6, "date": "2026-11-02", "minutes": 105, "kind": "practice", "score": 68, "note": "Full-length practice exam.", "source": "dashboard"},
+      {"id": 25, "track_id": 1, "milestone_id": 3, "date": "2026-11-04", "minutes": 60, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 26, "track_id": 1, "milestone_id": 3, "date": "2026-11-05", "minutes": 60, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 27, "track_id": 3, "milestone_id": 12, "date": "2026-11-06", "minutes": 60, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 39, "track_id": 3, "milestone_id": 11, "date": "2026-11-06", "minutes": 90, "kind": "practice", "score": 64, "note": "Cold, no prep.", "source": "dashboard"},
+      {"id": 28, "track_id": 2, "milestone_id": 8, "date": "2026-11-07", "minutes": 150, "kind": "build", "score": null, "note": "", "source": "dashboard"},
+      {"id": 29, "track_id": 1, "milestone_id": 3, "date": "2026-11-09", "minutes": 45, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 37, "track_id": 1, "milestone_id": 6, "date": "2026-11-09", "minutes": 105, "kind": "practice", "score": 74, "note": "Full-length practice exam.", "source": "dashboard"},
+      {"id": 30, "track_id": 1, "milestone_id": 4, "date": "2026-11-10", "minutes": 75, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 31, "track_id": 1, "milestone_id": 4, "date": "2026-11-11", "minutes": 60, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 32, "track_id": 1, "milestone_id": 4, "date": "2026-11-12", "minutes": 75, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 33, "track_id": 3, "milestone_id": 12, "date": "2026-11-13", "minutes": 75, "kind": "study", "score": null, "note": "", "source": "dashboard"},
+      {"id": 40, "track_id": 3, "milestone_id": 13, "date": "2026-11-13", "minutes": 90, "kind": "practice", "score": 71, "note": "", "source": "dashboard"},
+      {"id": 34, "track_id": 2, "milestone_id": 8, "date": "2026-11-14", "minutes": 180, "kind": "build", "score": null, "note": "", "source": "dashboard"},
+      {"id": 38, "track_id": 1, "milestone_id": 6, "date": "2026-11-14", "minutes": 105, "kind": "practice", "score": 79, "note": "Full-length practice exam.", "source": "dashboard"}
+    ],
+    "settings": {
+      "published": true,
+      "name": "Jordan Rivera",
+      "headline": "Getting sharper at CRM systems, security, and AI agents",
+      "intro": "I lead support and systems work and I'm moving toward CRM and AI systems roles. This page is my study log: every milestone, the practice-test scores on the way to each exam, and the hours behind them.",
+      "links": [
+        {"label": "Website", "url": "https://example.com"},
+        {"label": "Resume", "url": "https://example.com/resume"}
+      ],
+      "show_hours": true,
+      "show_scores": true,
+      "show_heatmap": true,
+      "goal_minutes": 600
+    }
+  }
 }

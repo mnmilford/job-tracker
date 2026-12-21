@@ -24,6 +24,12 @@ def test_site_builds(tmp_path):
     assert apps and all("path" in a for a in apps)
     assert data["demo"] is True and data["docsViewer"] is False
     assert not (out / "demo" / "dataset.json").exists()
+    # learning: the tab's data rides on the dashboard, and the public page is a static file beside it
+    assert data["learning"]["tracks"] and data["learning"]["publicUrl"] == "learning.html"
+    page = (demo / "learning.html").read_text()
+    assert '"/static/' not in page and 'href="static/css/public.css"' in page
+    assert "Jordan Rivera" in page and "Salesforce Platform Administrator" in page
+    assert "Spanish" not in page          # the demo's private track stays off the public page
 
 
 def test_front_end_has_no_absolute_static_imports():

@@ -7,6 +7,7 @@
   /* ---- Type ---- */
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-display: ui-serif, "New York", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --fs-base: 14px;                               /* customizer: 12 to 18 */
   --fs-2xs: calc(var(--fs-base) * 0.75);         /* 10.5 */
   --fs-xs: calc(var(--fs-base) * 0.8125);        /* 11.4 */
@@ -15,6 +16,9 @@
   --fs-lg: calc(var(--fs-base) * 1.0715);        /* 15 */
   --fs-xl: calc(var(--fs-base) * 1.286);         /* 18 */
   --fs-2xl: calc(var(--fs-base) * 1.6);          /* 22.4 */
+  --fs-3xl: calc(var(--fs-base) * 2.15);         /* 30 */
+  --fs-4xl: calc(var(--fs-base) * 3);            /* 42 */
+  --fs-public: 16px;                             /* base size of the public learning page */
   --lh: 1.45;
   --lh-tight: 1.2;
   --fw-regular: 400;
@@ -55,6 +59,7 @@
   --content-max: 1360px;
   --rail-w: 340px;
   --drawer-w: 540px;
+  --read-max: 46rem;                             /* public learning page column */
   --gutter: var(--sp-6);
   --z-pop: 30;
   --z-drawer: 40;
@@ -90,6 +95,9 @@
   --shadow-drawer: -12px 0 40px rgba(0, 0, 0, 0.12);
   --shadow-dialog: 0 20px 60px rgba(0, 0, 0, 0.25);
   --doc-paper: #ffffff;
+  /* learning track colors (a track picks one by name) */
+  --track-teal: #2f6b69; --track-blue: #2a6cc4; --track-violet: #6a4fc0;
+  --track-rose: #b5466a; --track-amber: #9c6a14; --track-green: #2e7a4d;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -107,6 +115,8 @@
     --shadow-pop: 0 8px 28px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.3);
     --shadow-drawer: -12px 0 40px rgba(0, 0, 0, 0.5);
     --shadow-dialog: 0 20px 60px rgba(0, 0, 0, 0.6);
+    --track-teal: #6cc0bc; --track-blue: #7eaaf0; --track-violet: #ab96ee;
+    --track-rose: #ec8fac; --track-amber: #e2b35f; --track-green: #6ccb95;
   }
 }
 :root[data-theme="dark"] {
@@ -123,6 +133,8 @@
   --shadow-pop: 0 8px 28px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-drawer: -12px 0 40px rgba(0, 0, 0, 0.5);
   --shadow-dialog: 0 20px 60px rgba(0, 0, 0, 0.6);
+  --track-teal: #6cc0bc; --track-blue: #7eaaf0; --track-violet: #ab96ee;
+  --track-rose: #ec8fac; --track-amber: #e2b35f; --track-green: #6ccb95;
 }
 
 @media (prefers-reduced-motion: reduce) {

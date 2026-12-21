@@ -7,10 +7,10 @@ import tempfile
 from pathlib import Path
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import docs, tracker
+from . import docs, learning, learning_page, tracker
 from .config import Settings
 from .db import connect
 
@@ -81,6 +81,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(403, "Missing X-Requested-With: job-tracker")
         return who
 
+    def signed_in(request: Request) -> bool:
+        """caller() without the 401: for the public pages, which answer everyone
+        but show a preview of an unpublished page only to you."""
+        try:
+            caller(request)
+            return True
+        except HTTPException:
+            return False
+
     def source_of(who: str) -> str:
         return "dashboard" if who in ("browser", "demo") else who
 
@@ -142,6 +151,33 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def export(_: str = Depends(caller), conn=Depends(db)):
         return tracker.export_all(conn)
 
+    # ---- public: the learning page ----
+    # The only routes that answer without a login or a token. They return what
+    # learning.public_view() builds (public tracks and milestones, totals, no notes)
+    # and only once the page is published; until then they 404 for everyone but you
+    # (?preview=1). deploy/Caddyfile.example serves just these on a separate host.
+    PUBLIC_HEADERS = {"Cache-Control": "public, max-age=60", "X-Content-Type-Options": "nosniff",
+                      "Referrer-Policy": "strict-origin-when-cross-origin"}
+
+    @app.get("/learning", include_in_schema=False)
+    def public_page(request: Request, preview: int = 0, conn=Depends(db)):
+        published = learning.get_settings(conn)["published"]
+        previewing = bool(preview) and signed_in(request)
+        if not published and not previewing:
+            return HTMLResponse(learning_page.not_found(), status_code=404, headers={"Cache-Control": "no-store"})
+        html = learning_page.render(learning.public_view(conn, settings), preview=previewing, published=published,
+                                    url=settings.public_learning_url)
+        headers = {**PUBLIC_HEADERS, "Content-Security-Policy": learning_page.CSP}
+        if previewing:
+            headers["Cache-Control"] = "private, no-store"
+        return HTMLResponse(html, headers=headers)
+
+    @app.get("/api/public/learning")
+    def public_learning(conn=Depends(db)):
+        if not learning.get_settings(conn)["published"]:
+            raise HTTPException(404, "Not published")
+        return JSONResponse(learning.public_view(conn, settings), headers=PUBLIC_HEADERS)
+
     # ---- writes ----
     @app.post("/api/applications", status_code=201)
     def create(data: dict = Body(...), who: str = Depends(writer), conn=Depends(db)):
@@ -166,6 +202,51 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.patch("/api/applications/{app_id}/debriefs/{event_id}")
     def update_debrief(app_id: int, event_id: int, data: dict = Body(...), _: str = Depends(writer), conn=Depends(db)):
         return tracker.update_debrief(conn, app_id, event_id, data)
+
+    # ---- learning tracks ----
+    @app.get("/api/learning")
+    def get_learning(_: str = Depends(caller), conn=Depends(db)):
+        return learning.payload(conn, settings)
+
+    @app.post("/api/learning/tracks", status_code=201)
+    def create_track(data: dict = Body(...), _: str = Depends(writer), conn=Depends(db)):
+        return learning.create_track(conn, data)
+
+    @app.patch("/api/learning/tracks/{track_id}")
+    def update_track(track_id: int, data: dict = Body(...), _: str = Depends(writer), conn=Depends(db)):
+        return learning.update_track(conn, track_id, data)
+
+    @app.delete("/api/learning/tracks/{track_id}")
+    def delete_track(track_id: int, _: str = Depends(writer), conn=Depends(db)):
+        return learning.delete_track(conn, track_id)
+
+    @app.post("/api/learning/tracks/{track_id}/milestones", status_code=201)
+    def create_milestone(track_id: int, data: dict = Body(...), _: str = Depends(writer), conn=Depends(db)):
+        return learning.create_milestone(conn, track_id, data)
+
+    @app.patch("/api/learning/milestones/{milestone_id}")
+    def update_milestone(milestone_id: int, data: dict = Body(...), _: str = Depends(writer), conn=Depends(db)):
+        return learning.update_milestone(conn, milestone_id, data)
+
+    @app.delete("/api/learning/milestones/{milestone_id}")
+    def delete_milestone(milestone_id: int, _: str = Depends(writer), conn=Depends(db)):
+        return learning.delete_milestone(conn, milestone_id)
+
+    @app.post("/api/learning/sessions", status_code=201)
+    def add_session(data: dict = Body(...), who: str = Depends(writer), conn=Depends(db)):
+        return learning.add_session(conn, data, source_of(who))
+
+    @app.patch("/api/learning/sessions/{session_id}")
+    def update_session(session_id: int, data: dict = Body(...), _: str = Depends(writer), conn=Depends(db)):
+        return learning.update_session(conn, session_id, data)
+
+    @app.delete("/api/learning/sessions/{session_id}")
+    def delete_session(session_id: int, _: str = Depends(writer), conn=Depends(db)):
+        return learning.delete_session(conn, session_id)
+
+    @app.patch("/api/learning/settings")
+    def learning_settings(data: dict = Body(...), _: str = Depends(writer), conn=Depends(db)):
+        return learning.set_settings(conn, data)
 
     @app.put("/api/inbox")
     def put_inbox(data: dict = Body(...), _: str = Depends(writer), conn=Depends(db)):

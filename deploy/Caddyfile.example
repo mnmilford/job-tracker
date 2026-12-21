@@ -36,3 +36,33 @@ jobtracker.thezdev.com {
 		X-Content-Type-Options "nosniff"
 	}
 }
+
+# Optional: the public learning page on its own host, for sharing on LinkedIn
+# or in applications. This host answers four paths and nothing else, never
+# asks Authelia, and never carries the proxy secret, so it can't reach anything
+# behind the login. The app itself returns 404 until you publish the page from
+# the Learning tab (Share page). Set PUBLIC_LEARNING_URL to match (SETUP.md step 10).
+learn.thezdev.com {
+	request_header -X-Proxy-Secret
+	request_header -Authorization
+
+	@page path /
+	handle @page {
+		rewrite * /learning
+		reverse_proxy 127.0.0.1:8300
+	}
+
+	@public path /api/public/learning /static/tokens.css /static/css/public.css
+	handle @public {
+		reverse_proxy 127.0.0.1:8300
+	}
+
+	handle {
+		respond 404
+	}
+
+	header {
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Content-Type-Options "nosniff"
+	}
+}

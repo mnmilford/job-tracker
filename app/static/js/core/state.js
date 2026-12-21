@@ -4,6 +4,7 @@ import { api, SignedOut } from "./api.js";
 import { store } from "./store.js";
 import { daysSince, fmt, rel, plural } from "./format.js";
 import { computeChanges } from "./changes.js";
+import { deriveLearning } from "./learnmodel.js";
 
 export const FOLLOW_UP_DAYS = 10;     // Applied with no movement this long -> nudge
 export const INBOX_STALE_DAYS = 3;    // Gmail sync older than this -> nudge
@@ -18,6 +19,7 @@ const VIEW_DEFAULTS = {
   archiveOutcome: "All", // "All" | an outcome | "History"
   archiveWhen: "all",    // "all" | "30" | "90" | "year"
   collapsed: {},         // { [stage]: true } collapsed stage groups
+  tab: "apps",           // "apps" | "learn": which tab the page shows
 };
 
 export const state = {
@@ -83,6 +85,7 @@ export const matchQuery = (a, q = state.view.q) => matches(a, String(q || "").tr
  *  changes, changedIds         since-last-look feed (see changes.js) and the Set of app ids in it
  *  inbox                       { checked, age, stale, review: [text] }
  *  demo, owner, docsViewer, repoUrl, branch
+ *  learn                       the Learning tab's model (see learnmodel.js)
  *
  * Enriched application = the server object plus:
  *  key: String(id); idle: days since lastActivity; nextIn: days until nextDate (negative = overdue)
@@ -151,6 +154,7 @@ export function derive(D) {
   };
   const { changes, changedIds } = computeChanges(D);
   M.changes = changes; M.changedIds = changedIds;
+  M.learn = deriveLearning(D.learning);
   return M;
 }
 

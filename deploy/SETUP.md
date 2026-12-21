@@ -155,6 +155,25 @@ Lets the app show each application's PDF in a built-in viewer and serve the Word
 
 The token can only read that one repo. The app fetches a file when you open it and keeps no copy.
 
+## 10. Public learning page (optional)
+
+The Learning tab's Share page lives at `/learning`. On the main host it sits behind the login like everything else. To share it, give it a host of its own that serves only that page.
+
+1. DNS: an `A` record `learn.thezdev.com` → the droplet's IPv4, same as step 1.
+2. Caddy: copy the `learn.thezdev.com` block from `deploy/Caddyfile.example`, then validate and reload as in step 5. Authelia needs no change: this host never asks it.
+3. Tell the app its address, so the Share dialog shows it and the page names it as its canonical link:
+   ```bash
+   sudo nano /etc/job-tracker/job-tracker.env        # PUBLIC_LEARNING_URL=https://learn.thezdev.com
+   sudo systemctl restart job-tracker
+   ```
+4. Check it. Until you publish, both should be `404`; after you turn on **Publish** in the Share dialog, `200`. Anything else on that host is always `404`:
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' https://learn.thezdev.com/
+   curl -s -o /dev/null -w '%{http_code}\n' https://learn.thezdev.com/api/dashboard     # always 404
+   ```
+
+What shows: tracks you mark public, their milestones (each can be hidden), and study time as totals and a heatmap. Session notes never leave the server. **Preview** in the Share dialog opens the page on the main host, behind the login, so you can check it before publishing.
+
 ## Troubleshooting
 
 ```bash

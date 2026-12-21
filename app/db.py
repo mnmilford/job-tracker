@@ -37,6 +37,45 @@ CREATE TABLE IF NOT EXISTS events (
     rating         INTEGER CHECK (rating IS NULL OR rating BETWEEN 1 AND 5)
 );
 CREATE INDEX IF NOT EXISTS events_app ON events (application_id, date);
+-- Learning tracks (app/learning.py): a track holds milestones and study sessions.
+CREATE TABLE IF NOT EXISTS tracks (
+    id         INTEGER PRIMARY KEY,
+    title      TEXT NOT NULL,
+    summary    TEXT NOT NULL DEFAULT '',
+    color      TEXT NOT NULL DEFAULT 'teal',
+    position   INTEGER NOT NULL DEFAULT 0,
+    public     INTEGER NOT NULL DEFAULT 0 CHECK (public IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE TABLE IF NOT EXISTS milestones (
+    id         INTEGER PRIMARY KEY,
+    track_id   INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+    title      TEXT NOT NULL,
+    kind       TEXT NOT NULL DEFAULT 'step' CHECK (kind IN ('step', 'course', 'lab', 'exam')),
+    status     TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'active', 'done', 'dropped')),
+    target     TEXT NOT NULL DEFAULT '',
+    done_on    TEXT NOT NULL DEFAULT '',
+    url        TEXT NOT NULL DEFAULT '',
+    detail     TEXT NOT NULL DEFAULT '',
+    pass_mark  INTEGER CHECK (pass_mark IS NULL OR pass_mark BETWEEN 1 AND 100),
+    position   INTEGER NOT NULL DEFAULT 0,
+    public     INTEGER NOT NULL DEFAULT 1 CHECK (public IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS milestones_track ON milestones (track_id, position);
+CREATE TABLE IF NOT EXISTS sessions (
+    id           INTEGER PRIMARY KEY,
+    track_id     INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+    milestone_id INTEGER REFERENCES milestones(id) ON DELETE SET NULL,
+    date         TEXT NOT NULL,
+    minutes      INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 960),
+    kind         TEXT NOT NULL DEFAULT 'study' CHECK (kind IN ('study', 'practice', 'build')),
+    score        INTEGER CHECK (score IS NULL OR score BETWEEN 0 AND 100),
+    note         TEXT NOT NULL DEFAULT '',
+    source       TEXT NOT NULL DEFAULT 'app',
+    created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS sessions_date ON sessions (date);
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -73,7 +112,7 @@ def migrate(conn: sqlite3.Connection) -> None:
             conn.execute("ALTER TABLE events RENAME TO events_old")
             conn.execute("DROP INDEX IF EXISTS events_app")
             start = SCHEMA.index("CREATE TABLE IF NOT EXISTS events")
-            end = SCHEMA.index("CREATE TABLE IF NOT EXISTS meta")
+            end = SCHEMA.index("CREATE TABLE IF NOT EXISTS tracks")
             for stmt in SCHEMA[start:end].split(";"):
                 if stmt.strip():
                     conn.execute(stmt)
@@ -105,3 +144,8 @@ def set_meta(conn, key, value) -> None:
         "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         (key, json.dumps(value)),
     )
+
+
+def bump_revision(conn) -> None:
+    """Every write increments a revision; the dashboard polls it to know when to re-render."""
+    set_meta(conn, "revision", get_meta(conn, "revision", 0) + 1)

@@ -20,6 +20,8 @@ I use it for my own search. The code is public; my data isn't. It lives only in 
   | **1** | It fell apart, or they all but said it's not a fit. You'd be surprised to hear back. |
 - **Your look, synced:** an Appearance panel with five themes and control over every color (light and dark), font, size, density, corner radius and badge style, with a contrast check. Settings sync through the server, separately for computers and phones.
 - **Archive:** closed applications and old history rows, filterable by outcome and time window, and searchable along with everything else (including notes).
+- **Learning tracks:** a second tab for certifications and skills you're working toward. Each track has milestones (courses, labs, exams with a pass mark) and logged study time; practice-exam scores chart against the pass mark, and the week view shows where the hours went. Press `t` to switch tabs and `l` to log time.
+- **A public page for it:** publish chosen tracks as a read-only page (`/learning`) to link from LinkedIn or an application: milestones with proof links, practice scores against the pass mark, and a study heatmap. Private until you publish; tracks start private, and you can hide single milestones, hours or scores. [See the demo's version](https://labs.thezdev.com/job-tracker/demo/learning.html).
 - **Live:** the page notices changes made elsewhere (another device, or an agent) within 30 seconds.
 - **Documents in the app:** each application shows its resume and cover letter as **PDF** and **Word** buttons. PDFs open in a built-in viewer (PDF.js, so it works the same on phones), read live from the private documents repo on GitHub. Without a docs token configured, the buttons link to GitHub instead.
 - **Agent-friendly API:** bearer-token access, and every write records who made it (`dashboard`, `claude`, ...).
@@ -33,7 +35,7 @@ Claude  ──HTTPS + Bearer token──> Caddy (skips Authelia for bearer reque
 GitHub Actions: tests on every push; on main, deploy over SSH with a forced-command key
 ```
 
-- **Backend:** Python, FastAPI, SQLite. No ORM; the schema is three tables (`app/db.py`). One connection per request, WAL mode, and `BEGIN IMMEDIATE` writes, so overlapping writes (an agent syncing while you edit on your phone) queue up instead of colliding. There's a test for exactly that.
+- **Backend:** Python, FastAPI, SQLite. No ORM; the schema is six tables (`app/db.py`): applications, their timeline events, a settings table, and tracks, milestones and study sessions for learning. One connection per request, WAL mode, and `BEGIN IMMEDIATE` writes, so overlapping writes (an agent syncing while you edit on your phone) queue up instead of colliding. There's a test for exactly that.
 - **Front end:** one HTML page and plain ES modules, no build step and no dependencies. `tokens.css` holds every color, size and spacing value as a CSS variable (the Appearance panel overrides them); `app.css` has the shared primitives and `css/` one stylesheet per surface; `js/core/` is the data layer (API client, model, polling, change tracking, every write) and `js/ui/` has one module per surface (list, rail, drawer, status menu, quick add, PDF viewer, flow chart, appearance, shortcuts). PDF.js 4.10.38 (Apache-2.0) is vendored in `app/static/vendor/pdfjs` and loaded only when a PDF is opened.
 - **Rules live in one place** (`app/tracker.py`): moving between in-progress and closed, stamping outcome dates, keeping the timeline, all-or-nothing imports.
 
@@ -44,6 +46,7 @@ GitHub Actions: tests on every push; on main, deploy over SSH with a forced-comm
 - **Agents** send a bearer token (32+ chars, compared in constant time). Caddy sends bearer requests straight to the app without asking Authelia, and the app rejects any token it doesn't know.
 - **CSRF:** browser writes must carry `X-Requested-With: job-tracker`. Cross-site forms can't set it, and cross-site scripts would need a CORS preflight the app never grants.
 - **Import** (replace everything) is token-only.
+- **The public learning page** (`/learning`, `/api/public/learning`) is the one deliberate exception to the login. It returns 404 until you publish it, then shows only what three switches allow (page published, track public, milestone not hidden): totals and a heatmap, never session notes or ids. It's server-rendered HTML with no JavaScript, served under a strict Content-Security-Policy, with every value escaped. In production it gets its own host that Caddy limits to those paths plus two stylesheets, so it can't reach anything behind the login.
 - **Documents:** the server reads them from GitHub with a fine-grained token limited to Contents: read on the one docs repo, and only serves files an application lists, inside its own folder, as PDF or Word. Nothing is cached or stored.
 - **Deploys** use an SSH key whose `authorized_keys` entry forces the deploy script, so the key can't open a shell.
 
@@ -64,6 +67,15 @@ GitHub Actions: tests on every push; on main, deploy over SSH with a forced-comm
 | PUT | `/api/inbox` | Record an email sync: `checked` date and `review` items |
 | GET | `/api/prefs` | Appearance settings: `{desktop, mobile}` |
 | PUT | `/api/prefs/{desktop\|mobile}` | Save one device class's settings (`{prefs: {...}}`, a JSON object under 16 KB) |
+| GET | `/api/learning` | Learning tracks, milestones, sessions and Share settings |
+| POST | `/api/learning/tracks` | Create a track (`title` required; `summary`, `color`, `public`) |
+| PATCH, DELETE | `/api/learning/tracks/{id}` | Edit (`move`: -1 or 1 reorders) or delete a track and everything in it |
+| POST | `/api/learning/tracks/{id}/milestones` | Add a milestone: `title`, `kind` (step, course, lab, exam), `status`, `target`, `url`, `pass_mark` |
+| PATCH, DELETE | `/api/learning/milestones/{id}` | Edit or delete one. Marking it done stamps `done_on` |
+| POST | `/api/learning/sessions` | Log time: `track_id`, `minutes`, `date`, `kind` (study, practice, build), `score` (practice only), `milestone_id`, `note` |
+| PATCH, DELETE | `/api/learning/sessions/{id}` | Edit or delete a session |
+| PATCH | `/api/learning/settings` | Share settings: `published`, `name`, `headline`, `intro`, `links`, `show_hours`, `show_scores`, `show_heatmap`, `goal_minutes` |
+| GET | `/learning`, `/api/public/learning` | The public page and its data. No login; 404 until published |
 | GET | `/api/export` | Full JSON backup |
 | POST | `/api/import` | Replace everything from an export (token only) |
 

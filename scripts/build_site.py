@@ -11,6 +11,9 @@ What goes where:
     site/demo/dataset.json -> _site/demo/demo-data.json
         the invented applications, run through the real tracker.dashboard() so the
         demo's starting data has exactly the shape the app expects.
+                           -> _site/demo/learning.html
+        the public learning page for the same invented person, rendered by the real
+        app/learning_page.py with its dates moved up to the day of the build.
 
 Nothing here touches the app or its database; the front end stays build-free.
 """
@@ -20,13 +23,14 @@ import re
 import shutil
 import sys
 import tempfile
+from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("JOB_TRACKER_NO_AUTOAPP", "1")
 
-from app import tracker  # noqa: E402
+from app import learning, learning_page, tracker  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.db import connect  # noqa: E402
 
@@ -51,7 +55,34 @@ def demo_data(dataset: dict) -> dict:
             conn.close()
     data["asOf"] = dataset["asOf"]  # the day the dataset's dates are written relative to
     data["docsViewer"] = False  # no documents in the demo
+    # The Share dialog's link and Preview open the static public page built below.
+    data["learning"]["publicUrl"] = data["learning"]["previewUrl"] = "learning.html"
     return data
+
+
+def shift_dates(text: str, as_of: str, to: date) -> str:
+    """Move every YYYY-MM-DD in the dataset by the same number of days, so its
+    as-of day lands on `to` (the same thing mock-api.js does in the browser)."""
+    delta = (to - date.fromisoformat(as_of)).days
+    return re.sub(r"\d{4}-\d{2}-\d{2}", lambda m: (date.fromisoformat(m.group()) + timedelta(days=delta)).isoformat(), text)
+
+
+def demo_learning_page(dataset_text: str) -> str:
+    today = date.today()
+    dataset = json.loads(shift_dates(dataset_text, json.loads(dataset_text)["asOf"], today))
+    settings = Settings()
+    settings.owner_name = ""
+    with tempfile.TemporaryDirectory() as tmp:
+        conn = connect(str(Path(tmp) / "demo.db"), init=True)
+        try:
+            tracker.import_all(conn, dataset)
+            view = learning.public_view(conn, settings, today=today)
+        finally:
+            conn.close()
+    html = learning_page.render(view, static="static/")
+    if '"/static/' in html:
+        raise SystemExit("the learning page still has an absolute /static/ path the demo can't serve")
+    return html
 
 
 def demo_index() -> str:
@@ -77,8 +108,9 @@ def build(out: Path) -> Path:
     demo = out / "demo"
     shutil.copytree(STATIC, demo / "static")
     (demo / "index.html").write_text(demo_index())
-    dataset = json.loads((SITE / "demo" / "dataset.json").read_text())
-    (demo / "demo-data.json").write_text(json.dumps(demo_data(dataset), ensure_ascii=False))
+    text = (SITE / "demo" / "dataset.json").read_text()
+    (demo / "demo-data.json").write_text(json.dumps(demo_data(json.loads(text)), ensure_ascii=False))
+    (demo / "learning.html").write_text(demo_learning_page(text))
     (out / ".nojekyll").write_text("")  # serve files as-is
     return out
 

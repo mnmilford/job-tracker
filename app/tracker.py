@@ -17,7 +17,7 @@ import sqlite3
 from datetime import date as Date
 from datetime import timedelta
 
-from .db import get_meta, set_meta, transaction
+from .db import bump_revision, get_meta, set_meta, transaction
 from .docs import enabled as docs_enabled
 
 STAGES = ["Drafting", "Applied", "Recruiter screen", "Interviewing", "Offer"]
@@ -202,6 +202,7 @@ def dashboard(conn, settings) -> dict:
         "active": [a for a in apps if a["kind"] == "active"],
         "closed": [a for a in apps if a["kind"] == "closed"],
         "history": [a for a in apps if a["kind"] == "history"],
+        "learning": learning.payload(conn, settings),
     }
 
 
@@ -214,9 +215,7 @@ def _add_event(conn, app_id: int, date: str, text: str, kind: str, source: str) 
     )
 
 
-def _bump(conn) -> None:
-    """Every write increments a revision; the dashboard polls it to know when to re-render."""
-    set_meta(conn, "revision", get_meta(conn, "revision", 0) + 1)
+_bump = bump_revision
 
 
 def _touch(conn, app_id: int) -> None:
@@ -438,6 +437,7 @@ def export_all(conn) -> dict:
         ],
         "meta": {"inbox_checked": get_meta(conn, "inbox_checked", ""), "inbox_review": get_meta(conn, "inbox_review", []),
                  "prefs": get_prefs(conn)},
+        "learning": learning.export_data(conn),
     }
 
 
@@ -477,9 +477,18 @@ def import_all(conn, payload: dict) -> dict:
         meta = payload.get("meta") or {}
         set_meta(conn, "inbox_checked", meta.get("inbox_checked") or "")
         set_meta(conn, "inbox_review", meta.get("inbox_review") or [])
+        # Learning tracks: replaced only when the payload has them, so an
+        # applications-only file (or an export from before tracks existed) keeps them.
+        if "learning" in payload:
+            learning.import_data(conn, payload["learning"])
         # Appearance settings aren't application data: keep them unless the payload carries them.
         for slot, value in (meta.get("prefs") or {}).items():
             if slot in PREF_SLOTS and (value is None or isinstance(value, dict)):
                 set_meta(conn, f"prefs_{slot}", value)
         _bump(conn)
     return {"imported": len(apps)}
+
+
+# Learning tracks use this module's helpers (clean, valid_date, Invalid), so they're
+# imported last, once those exist. dashboard/export/import above call into them.
+from . import learning  # noqa: E402

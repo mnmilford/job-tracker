@@ -40,6 +40,9 @@ class Settings:
     # Read-only GitHub token (fine-grained, Contents: read, docs repo only) for viewing documents in the app.
     docs_github_token: str = field(default_factory=lambda: os.environ.get("DOCS_GITHUB_TOKEN", "").strip())
     demo_mode: bool = field(default_factory=lambda: _bool("DEMO_MODE"))
+    # Where the public learning page lives, for the Share dialog's link
+    # (e.g. https://learn.example.com). Empty: /learning on this site.
+    public_learning_url: str = field(default_factory=lambda: os.environ.get("PUBLIC_LEARNING_URL", "").strip().rstrip("/"))
 
     def check(self) -> None:
         if self.demo_mode:

@@ -122,10 +122,12 @@
     apps = [...active, ...closed, ...history].sort((x, y) => x.id - y.id);
     maxEvent = Math.max(0, ...apps.flatMap((a) => a.timeline.map((t) => t.id)));
     apps.forEach(refresh);
+    loadLearning();
   }
 
   function dashboard() {
     const pick = (k) => apps.filter((a) => a.kind === k);
+    // meta.learning rides along: the Learning tab reads it from the dashboard, like the real one.
     return clone({ ...meta, version: String(version), active: pick("active"), closed: pick("closed"), history: pick("history") });
   }
 
@@ -242,8 +244,224 @@
     return { slot, prefs };
   }
 
+  // ---- learning tracks: same rules as app/learning.py ----
+  const KINDS = ["step", "course", "lab", "exam"];
+  const MS_STATUSES = ["planned", "active", "done", "dropped"];
+  const SESSION_KINDS = ["study", "practice", "build"];
+  const COLORS = ["teal", "blue", "violet", "rose", "amber", "green"];
+  const SETTING_KEYS = ["published", "name", "headline", "intro", "links", "show_hours", "show_scores", "show_heatmap", "goal_minutes"];
+  const L = () => meta.learning;
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const ids = { track: 0, milestone: 0, session: 0 };
+  function whole(v, name, lo, hi) {
+    const n = typeof v === "boolean" || v === null || v === undefined || v === "" ? NaN : Number(v);
+    if (!Number.isInteger(n) || n < lo || n > hi) throw new ApiError(422, `${name} must be a whole number from ${lo} to ${hi}`);
+    return n;
+  }
+  function choice(v, options, name) {
+    const x = clean(v, 40).toLowerCase();
+    if (!options.includes(x)) throw new ApiError(422, `${name} must be one of: ${options.join(", ")}`);
+    return x;
+  }
+  function validUrl(v) {
+    const u = clean(v, 500);
+    if (u && !/^https?:\/\/[^\s/?#]+/i.test(u)) throw new ApiError(422, "Links must start with https:// or http://");
+    return u;
+  }
+  function flag(v, name) {
+    if (typeof v === "boolean" || v === 0 || v === 1) return !!v;
+    throw new ApiError(422, `${name} must be true or false`);
+  }
+  const optDate = (v) => (v == null || v === "" ? "" : validDate(v));
+  const findTrack = (id) => { const t = L().tracks.find((x) => String(x.id) === String(id)); if (!t) throw new ApiError(404, `No track ${id}`); return t; };
+  const allMilestones = () => L().tracks.flatMap((t) => t.milestones);
+  const findMilestone = (id) => { const m = allMilestones().find((x) => String(x.id) === String(id)); if (!m) throw new ApiError(404, `No milestone ${id}`); return m; };
+  const findSession = (id) => { const x = L().sessions.find((y) => String(y.id) === String(id)); if (!x) throw new ApiError(404, `No session ${id}`); return x; };
+  const sortSessions = () => L().sessions.sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+  const renumber = (list) => list.forEach((x, i) => { x.position = i; });
+  function move(list, item, delta) {
+    const step = whole(delta, "move", -1, 1), i = list.indexOf(item), j = i + step;
+    if (step && j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
+    renumber(list);
+  }
+  function loadLearning() {
+    meta.learning ||= { tracks: [], sessions: [], settings: {}, colors: COLORS, publicUrl: "learning.html", previewUrl: "learning.html" };
+    ids.track = Math.max(0, ...L().tracks.map((t) => t.id));
+    ids.milestone = Math.max(0, ...allMilestones().map((m) => m.id));
+    ids.session = Math.max(0, ...L().sessions.map((x) => x.id));
+  }
+
+  function trackFields(d, partial) {
+    const out = {};
+    if (!partial || has(d, "title")) { out.title = clean(d.title, 120); if (!out.title) throw new ApiError(422, "title is required"); }
+    if (d.summary != null) out.summary = clean(d.summary, 600);
+    if (d.color != null) out.color = choice(d.color, COLORS, "color");
+    if (d.public != null) out.public = flag(d.public, "public");
+    return out;
+  }
+  function createTrack(d) {
+    const f = trackFields(d, false);
+    const t = { id: ++ids.track, title: f.title, summary: f.summary || "", color: f.color || COLORS[L().tracks.length % COLORS.length],
+      position: L().tracks.length, public: f.public || false, milestones: [] };
+    L().tracks.push(t); bump();
+    return clone(t);
+  }
+  function updateTrack(id, d) {
+    const f = trackFields(d, true), t = findTrack(id);
+    if (!Object.keys(f).length && !has(d, "move")) throw new ApiError(422, "Nothing to change");
+    Object.assign(t, f);
+    if (has(d, "move")) move(L().tracks, t, d.move);
+    bump();
+    return clone(t);
+  }
+  function deleteTrack(id) {
+    const t = findTrack(id);
+    L().tracks.splice(L().tracks.indexOf(t), 1);
+    L().sessions = L().sessions.filter((x) => x.track_id !== t.id);
+    bump();
+    return { deleted: t.id };
+  }
+
+  function milestoneFields(d, partial) {
+    const out = {};
+    if (!partial || has(d, "title")) { out.title = clean(d.title, 160); if (!out.title) throw new ApiError(422, "title is required"); }
+    if (d.kind != null) out.kind = choice(d.kind, KINDS, "kind");
+    if (d.status != null) out.status = choice(d.status, MS_STATUSES, "status");
+    if (has(d, "target")) out.target = optDate(d.target);
+    if (has(d, "done_on")) out.done_on = optDate(d.done_on);
+    if (d.url != null) out.url = validUrl(d.url);
+    if (d.detail != null) out.detail = clean(d.detail, 600);
+    if (has(d, "pass_mark")) out.pass_mark = d.pass_mark == null || d.pass_mark === "" ? null : whole(d.pass_mark, "pass_mark", 1, 100);
+    if (d.public != null) out.public = flag(d.public, "public");
+    return out;
+  }
+  function settleDone(f, before) {
+    const status = f.status || (before ? before.status : "planned");
+    if (status === "done") {
+      if (f.done_on) return;
+      if (before && before.status === "done" && before.done_on && !has(f, "done_on")) return;
+      f.done_on = todayIso();
+    } else if (f.done_on || (before && before.done_on)) f.done_on = "";
+  }
+  function createMilestone(trackId, d) {
+    const t = findTrack(trackId), f = milestoneFields(d, false);
+    settleDone(f, null);
+    const m = { id: ++ids.milestone, track_id: t.id, kind: "step", status: "planned", target: "", done_on: "", url: "", detail: "",
+      pass_mark: null, public: true, ...f, position: t.milestones.length };
+    t.milestones.push(m); bump();
+    return clone(m);
+  }
+  function updateMilestone(id, d) {
+    const m = findMilestone(id), f = milestoneFields(d, true);
+    if (!Object.keys(f).length && !has(d, "move")) throw new ApiError(422, "Nothing to change");
+    settleDone(f, m);
+    Object.assign(m, f);
+    if (has(d, "move")) move(findTrack(m.track_id).milestones, m, d.move);
+    bump();
+    return clone(m);
+  }
+  function deleteMilestone(id) {
+    const m = findMilestone(id), t = findTrack(m.track_id);
+    t.milestones.splice(t.milestones.indexOf(m), 1);
+    renumber(t.milestones);
+    for (const x of L().sessions) if (x.milestone_id === m.id) x.milestone_id = null;
+    bump();
+    return { deleted: m.id };
+  }
+
+  function sessionFields(d, before) {
+    const out = {};
+    if (!before || has(d, "track_id")) {
+      if (d.track_id == null || d.track_id === "") throw new ApiError(422, "track_id is required");
+      out.track_id = findTrack(whole(d.track_id, "track_id", 1, Number.MAX_SAFE_INTEGER)).id;
+    }
+    if (!before || has(d, "minutes")) out.minutes = whole(d.minutes, "minutes", 1, 960);
+    if (!before || has(d, "date")) {
+      out.date = validDate(d.date);
+      if (dayNum(out.date) > dayNum(todayIso()) + 1) throw new ApiError(422, "A session can't be in the future");
+    }
+    if (d.kind != null) out.kind = choice(d.kind, SESSION_KINDS, "kind");
+    if (d.note != null) out.note = clean(d.note, 1000);
+    if (has(d, "score")) out.score = d.score == null || d.score === "" ? null : whole(d.score, "score", 0, 100);
+    if (has(d, "milestone_id")) out.milestone_id = d.milestone_id == null || d.milestone_id === "" ? null : whole(d.milestone_id, "milestone_id", 1, Number.MAX_SAFE_INTEGER);
+    const trackId = has(out, "track_id") ? out.track_id : before?.track_id;
+    let milestoneId = has(out, "milestone_id") ? out.milestone_id : before?.milestone_id ?? null;
+    if (has(out, "track_id") && before && !has(out, "milestone_id") && before.milestone_id && findMilestone(before.milestone_id).track_id !== trackId) {
+      out.milestone_id = milestoneId = null;
+    }
+    if (milestoneId != null && findMilestone(milestoneId).track_id !== trackId) throw new ApiError(422, "That milestone belongs to another track");
+    const kind = out.kind || before?.kind || "study";
+    const score = has(out, "score") ? out.score : before?.score ?? null;
+    if (kind !== "practice" && score != null) {
+      if (has(out, "score")) throw new ApiError(422, "Only a practice test has a score");
+      out.score = null;
+    }
+    return out;
+  }
+  function addSession(d, source = "dashboard") {
+    const f = sessionFields(d, null);
+    const x = { id: ++ids.session, milestone_id: null, kind: "study", score: null, note: "", ...f, source };
+    L().sessions.push(x); sortSessions(); bump();
+    return clone(x);
+  }
+  function updateSession(id, d) {
+    const x = findSession(id), f = sessionFields(d, x);
+    if (!Object.keys(f).length) throw new ApiError(422, "Nothing to change");
+    Object.assign(x, f); sortSessions(); bump();
+    return clone(x);
+  }
+  function deleteSession(id) {
+    const x = findSession(id);
+    L().sessions.splice(L().sessions.indexOf(x), 1); bump();
+    return { deleted: x.id };
+  }
+  function setLearningSettings(d) {
+    if (!d || typeof d !== "object" || Array.isArray(d)) throw new ApiError(422, "settings must be a JSON object");
+    const unknown = Object.keys(d).filter((k) => !SETTING_KEYS.includes(k));
+    if (unknown.length) throw new ApiError(422, `Unknown setting: ${unknown.sort().join(", ")}`);
+    const c = {};
+    for (const k of ["published", "show_hours", "show_scores", "show_heatmap"]) if (has(d, k)) c[k] = flag(d[k], k);
+    if (has(d, "name")) c.name = clean(d.name, 80);
+    if (has(d, "headline")) c.headline = clean(d.headline, 140);
+    if (has(d, "intro")) c.intro = clean(d.intro, 700);
+    if (has(d, "goal_minutes")) c.goal_minutes = whole(d.goal_minutes, "goal_minutes", 0, 6000);
+    if (has(d, "links")) {
+      if (!Array.isArray(d.links)) throw new ApiError(422, "links must be a list of {label, url}");
+      c.links = d.links.map((l) => ({ label: clean(l?.label, 40), url: validUrl(l?.url) })).filter((l) => l.url)
+        .map((l) => ({ label: l.label || l.url.replace(/^https?:\/\/(www\.)?/, "").split("/")[0], url: l.url }));
+      if (c.links.length > 4) throw new ApiError(422, "At most 4 links");
+    }
+    Object.assign(L().settings, c); bump();
+    return clone(L().settings);
+  }
+  function learningRoute(method, path, body) {
+    let m;
+    if (method === "GET" && path === "/api/learning") return clone(L());
+    if (method === "POST" && path === "/api/learning/tracks") return createTrack(body);
+    if ((m = path.match(/^\/api\/learning\/tracks\/(\d+)$/))) {
+      if (method === "PATCH") return updateTrack(m[1], body);
+      if (method === "DELETE") return deleteTrack(m[1]);
+    }
+    if (method === "POST" && (m = path.match(/^\/api\/learning\/tracks\/(\d+)\/milestones$/))) return createMilestone(m[1], body);
+    if ((m = path.match(/^\/api\/learning\/milestones\/(\d+)$/))) {
+      if (method === "PATCH") return updateMilestone(m[1], body);
+      if (method === "DELETE") return deleteMilestone(m[1]);
+    }
+    if (method === "POST" && path === "/api/learning/sessions") return addSession(body);
+    if ((m = path.match(/^\/api\/learning\/sessions\/(\d+)$/))) {
+      if (method === "PATCH") return updateSession(m[1], body);
+      if (method === "DELETE") return deleteSession(m[1]);
+    }
+    if (method === "PATCH" && path === "/api/learning/settings") return setLearningSettings(body);
+    return undefined;
+  }
+
   function route(method, path, body) {
     let m;
+    if (path.startsWith("/api/learning")) {
+      const out = learningRoute(method, path, body || {});
+      if (out !== undefined) return out;
+    }
     if (method === "GET" && path === "/api/dashboard") return dashboard();
     if (method === "GET" && path === "/api/prefs") return clone(meta.prefs);
     if (method === "GET" && path === "/api/applications") return clone(apps);
