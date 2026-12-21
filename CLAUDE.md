@@ -27,3 +27,5 @@ DEMO_MODE=1 .venv/bin/uvicorn app.main:app --port 8300
 ## Git
 
 Push straight to `main`; no pull requests (Michael's call, 2026-11-16). Every push to `main` is a production release: CI runs `pytest` and deploys only if it passes, so run the tests locally first and say in the commit what changed for him.
+
+- Commit as Michael, with Claude as co-author, so the work counts on his GitHub graph (his call, 2026-12-21). Before the first commit of a session: `git config user.name "Michael Milford" && git config user.email "16687142+mnmilford@users.noreply.github.com"`. Keep the `Co-Authored-By: Claude` trailer on every commit. Never put his Gmail address in a commit.
