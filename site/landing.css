@@ -149,8 +149,10 @@ kbd {
 .labs-mark { width: 22px; height: 22px; border-radius: 6px; background: #3a7d7b; color: #fff; display: grid; place-items: center; font-size: 13px; font-weight: 700; line-height: 1; }
 .crumb-sep { color: var(--muted); opacity: 0.6; }
 .head-nav { display: flex; gap: 4px; margin-left: auto; }
-.head-nav a { color: var(--ink-2); text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: var(--radius); }
-.head-nav a:hover { color: var(--ink); background: var(--hover); }
+.head-sites { display: flex; gap: 4px; }
+.head-nav + .head-sites { margin-left: -12px; padding-left: 12px; border-left: 1px solid var(--border); }
+.head-nav a, .head-sites a { white-space: nowrap; color: var(--ink-2); text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: var(--radius); }
+.head-nav a:hover, .head-sites a:hover { color: var(--ink); background: var(--hover); }
 .head-gh { margin-left: 0; }
 
 /* ---------- Section rhythm ---------- */
@@ -392,13 +394,17 @@ main > .hero + section { border-top: 0; padding-top: 0; }
 
 @media (max-width: 860px) {
   :root { --gutter: 24px; }
-  .head-nav { display: none; }
-  .head-gh { margin-left: auto; }
   main > section { padding: 72px 0; }
   .stagestrip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .stagestrip li:nth-child(4) { border-left: 0; }
   .stagestrip li:nth-child(n+4) { border-top: 1px solid var(--border); }
   .split { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+}
+
+/* No room for the section links; the links to the other sites stay. */
+@media (max-width: 1000px) {
+  .head-nav { display: none; }
+  .head-nav + .head-sites { margin-left: auto; padding-left: 0; border-left: 0; }
 }
 
 /* Phones and small tablets: the iframe is replaced with a screenshot and a button. */
@@ -414,6 +420,12 @@ main > .hero + section { border-top: 0; padding-top: 0; }
 
 @media (max-width: 640px) {
   :root { --gutter: 16px; }
+  .site-head { position: static; }
+  .head-row { flex-wrap: wrap; gap: 4px; height: auto; padding-block: 12px 8px; }
+  .crumbs { flex-basis: 100%; }
+  .head-nav + .head-sites { margin-left: -10px; }
+  .head-gh { padding: 6px 10px; font-weight: 400; }
+  .head-gh svg { display: none; }
   body { font-size: 16px; }
   main > section { padding: 56px 0; }
   .hero { padding: 48px 0 48px; }
